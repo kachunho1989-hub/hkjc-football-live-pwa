@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>馬會足球即時比分 — 香港賽馬會賽事</title>
+  <meta name="description" content="香港賽馬會足球賽事即時比分 iPhone PWA，即時顯示全部馬會賽事比數、半場比數、角球數及賽程。" />
+
+  <!-- iPhone / iOS PWA Support -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="馬會比分" />
+  <meta name="format-detection" content="telephone=no" />
+  <meta name="theme-color" content="#EBF4FF" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0F141C" media="(prefers-color-scheme: dark)" />
+
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header & Category Tabs (Screenshot-inspired airy gradient) -->
+    <header class="top-header">
+      <div class="header-row">
+        <div class="brand-left">
+          <h1 class="brand-main">
+            <span class="brand-highlight">足球</span>
+            <span class="brand-tag">香港賽馬會</span>
+          </h1>
+          <span id="live-pill" class="live-counter hidden">
+            <span class="pulse-dot"></span>
+            <span id="live-count-text">0 場進行中</span>
+          </span>
+        </div>
+        <div class="header-actions">
+          <button id="btn-open-settings" class="hdr-icon-btn" aria-label="設定">
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="12 2 20 7 20 17 12 22 4 17 4 7 12 2"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+          </button>
+          <button id="btn-open-filter" class="hdr-icon-btn" aria-label="篩選聯賽">
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
+            </svg>
+            <span id="filter-badge" class="filter-dot hidden"></span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Collapsible Search Bar -->
+      <div id="search-drawer" class="search-drawer hidden">
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="search-input" type="search" placeholder="搜尋球隊、聯賽或馬會編號 (如 FB0393)" autocomplete="off" />
+          <button id="btn-clear-search" class="clear-btn hidden" aria-label="清除">✕</button>
+        </div>
+      </div>
+
+      <!-- 4 Main Scoreboard Tabs -->
+      <nav class="sub-tabs" id="sub-tabs" role="tablist">
+        <button class="sub-tab active" data-tab="live" role="tab">即時</button>
+        <button class="sub-tab" data-tab="starred" role="tab">關注<span id="star-count" class="tab-count hidden"></span></button>
+        <button class="sub-tab" data-tab="schedule" role="tab">賽程</button>
+        <button class="sub-tab" data-tab="finished" role="tab">完場</button>
+      </nav>
+    </header>
+
+    <!-- Status / Update Strip -->
+    <div id="status-bar" class="status-strip">
+      <span id="status-text">正在連接香港賽馬會伺服器...</span>
+      <span id="auto-timer" class="timer-text">20s</span>
+    </div>
+
+    <!-- Main Match List -->
+    <main id="match-list-wrap" class="match-list-wrap">
+      <div id="match-list" class="match-list"></div>
+    </main>
+
+    <!-- Bottom Bar (Matching Screenshot with Center Blue Refresh Button) -->
+    <nav class="bottom-bar" aria-label="底部功能列">
+      <button id="nav-search" class="b-btn">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <span>搜尋</span>
+      </button>
+      <button id="nav-filter" class="b-btn">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/></svg>
+        <span>聯賽</span>
+      </button>
+      <button id="nav-refresh" class="b-btn b-refresh-btn" aria-label="立即刷新">
+        <span class="refresh-circle">
+          <svg id="refresh-svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+          </svg>
+        </span>
+        <span class="refresh-label">刷新</span>
+      </button>
+      <button id="nav-live-only" class="b-btn">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+        <span>進行中</span>
+      </button>
+      <button id="nav-settings" class="b-btn">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>設定</span>
+      </button>
+    </nav>
+
+    <!-- Sheet Backdrop -->
+    <div id="sheet-backdrop" class="sheet-backdrop hidden"></div>
+
+    <!-- Match Detail Bottom Sheet -->
+    <div id="detail-sheet" class="bottom-sheet hidden" role="dialog" aria-label="賽事詳情">
+      <div class="sheet-handle"></div>
+      <div id="detail-sheet-body"></div>
+    </div>
+
+    <!-- League Filter Bottom Sheet -->
+    <div id="filter-sheet" class="bottom-sheet hidden" role="dialog" aria-label="篩選聯賽">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <h2>篩選馬會聯賽</h2>
+        <div class="sheet-head-actions">
+          <button id="btn-filter-all" class="sheet-link-btn">全選</button>
+          <button id="btn-filter-none" class="sheet-link-btn">清除</button>
+        </div>
+      </div>
+      <div id="league-filter-grid" class="league-grid"></div>
+      <button id="btn-filter-apply" class="sheet-primary-btn">確定</button>
+    </div>
+
+    <!-- Settings Bottom Sheet -->
+    <div id="settings-sheet" class="bottom-sheet hidden" role="dialog" aria-label="設定">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <h2>顯示與設定</h2>
+        <button id="btn-close-settings" class="sheet-link-btn">完成</button>
+      </div>
+      <div class="settings-list">
+        <div class="set-row">
+          <span>外觀主題</span>
+          <div class="seg" id="seg-theme">
+            <button data-val="light" class="active">淺色</button>
+            <button data-val="dark">深色</button>
+            <button data-val="auto">自動</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <span>自動刷新頻率</span>
+          <div class="seg" id="seg-interval">
+            <button data-val="15">15秒</button>
+            <button data-val="20" class="active">20秒</button>
+            <button data-val="60">60秒</button>
+            <button data-val="0">關閉</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <span>顯示馬會編號 (FB)</span>
+          <label class="toggle-switch">
+            <input type="checkbox" id="chk-show-id" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="set-row">
+          <span>入球提示閃動效果</span>
+          <label class="toggle-switch">
+            <input type="checkbox" id="chk-goal-flash" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+      </div>
+      <div class="ios-tip-box">
+        <strong>iPhone 加入主畫面：</strong>
+        在 Safari 按右下角 <code>•••</code> → <strong>分享</strong> → <strong>加入主畫面</strong>。
+      </div>
+      <div class="settings-note">
+        數據即時源自香港賽馬會官方 GraphQL 介面，僅顯示馬會開盤足球賽事。
+      </div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast" class="toast hidden" role="status"></div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
