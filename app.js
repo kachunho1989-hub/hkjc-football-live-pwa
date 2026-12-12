@@ -25,6 +25,9 @@ const state = {
   detailLoading: false,
   detailEventMode: 'all', // 'all' | 'important'
   detailStatMode: 'all', // 'important' | 'all'
+  h2hSameVenue: false,
+  homeSameVenue: false,
+  awaySameVenue: false,
 
   starred: new Set(loadJSON(STORAGE.STARRED, [])),
   settings: {
@@ -751,77 +754,248 @@ function renderStandingsTab(m, d) {
   const standings = d?.standings || [];
   const hSt = d?.homeStanding;
   const aSt = d?.awayStanding;
+  const homeId = d?.homeId || '';
+  const awayId = d?.awayId || '';
 
-  if (standings.length === 0) {
-    return `
-      <div class="d-card">
-        <div class="d-card-head"><div class="d-card-title">聯賽積分排名</div></div>
-        <div class="d-empty">此賽事／盃賽暫無聯賽積分榜資料</div>
-      </div>
-    `;
-  }
-
-  // Highlight card for Home & Away teams (matching IMG_2645.png)
-  const renderTeamMiniTable = (labelCh, st) => {
-    if (!st) return '';
+  // --------------------------------------------------------------------------
+  // 圖一: 聯賽積分排名 (總 / 主 / 客 / 近)
+  // --------------------------------------------------------------------------
+  const renderSplitsTable = (labelCh, splits) => {
+    if (!splits) return '';
+    const rows = [
+      ['總', splits.overall],
+      ['主', splits.home],
+      ['客', splits.away],
+      ['近', splits.recent],
+    ];
     return `
       <div class="standings-team-head">${esc(labelCh)}</div>
       <table class="standings-table">
         <thead>
-          <tr><th>賽</th><th>勝</th><th>平</th><th>負</th><th>得</th><th>失</th><th>積分</th><th>排名</th><th>勝率</th></tr>
+          <tr><th>全場</th><th>賽</th><th>勝</th><th>平</th><th>負</th><th>得</th><th>失</th><th>積分</th><th>排名</th><th>勝率</th></tr>
         </thead>
         <tbody>
-          <tr>
-            <td>${st.played}</td><td>${st.wins}</td><td>${st.draws}</td><td>${st.losses}</td>
-            <td>${st.gf}</td><td>${st.ga}</td><td class="pts-red">${st.pts}</td>
-            <td><strong>${st.rank}</strong></td><td>${st.winRate}</td>
-          </tr>
+          ${rows
+            .map(
+              ([tag, r]) => `
+                <tr>
+                  <td><strong>${tag}</strong></td>
+                  <td>${r.played}</td><td>${r.wins}</td><td>${r.draws}</td><td>${r.losses}</td>
+                  <td>${r.gf}</td><td>${r.ga}</td><td class="pts-red">${r.pts}</td>
+                  <td>${r.rank ?? '—'}</td><td>${r.winRate}</td>
+                </tr>
+              `
+            )
+            .join('')}
         </tbody>
       </table>
     `;
   };
 
-  const teamsCard =
-    hSt || aSt
+  const splitsCard =
+    d?.homeSplits || d?.awaySplits
       ? `
         <div class="d-card">
-          <div class="d-card-head"><div class="d-card-title">雙方聯賽積分排名</div></div>
-          ${renderTeamMiniTable(m.homeCh + ' (主)', hSt)}
-          ${renderTeamMiniTable(m.awayCh + ' (客)', aSt)}
+          <div class="d-card-head"><div class="d-card-title">聯賽積分排名</div></div>
+          ${renderSplitsTable(m.homeCh + ' (主)', d.homeSplits)}
+          ${renderSplitsTable(m.awayCh + ' (客)', d.awaySplits)}
         </div>
       `
       : '';
 
-  // Full League Table
-  const rowsHtml = standings
-    .map((e) => {
-      const cls = hSt && e.teamId === hSt.teamId ? 'hl-home' : aSt && e.teamId === aSt.teamId ? 'hl-away' : '';
-      return `
-        <tr class="${cls}">
-          <td>${e.rank}</td>
-          <td class="st-team-col">${esc(e.teamShort)}</td>
-          <td>${e.played}</td>
-          <td>${e.wins}/${e.draws}/${e.losses}</td>
-          <td>${e.gf}:${e.ga}</td>
-          <td class="pts-red">${e.pts}</td>
-        </tr>
-      `;
-    })
-    .join('');
-
-  const fullTableCard = `
-    <div class="d-card">
-      <div class="d-card-head"><div class="d-card-title">${esc(m.leagueShort)} 完整積分榜</div></div>
-      <table class="standings-table">
+  // Shared helper for rendering H2H & Recent 10 Match Rows (matching IMG_2647-2649)
+  const renderHistoryTable = (games, focusTeamId, focusNameCh) => {
+    if (!games || games.length === 0) {
+      return `<div class="d-empty">暫無相關賽事紀錄</div>`;
+    }
+    return `
+      <table class="hist-table">
         <thead>
-          <tr><th>#</th><th class="st-team-col">球隊</th><th>賽</th><th>勝/平/負</th><th>得:失</th><th>積分</th></tr>
+          <tr>
+            <th style="text-align:left">日期/賽事</th>
+            <th colspan="3">對陣</th>
+            <th>賽果</th>
+            <th>總入球</th>
+          </tr>
         </thead>
-        <tbody>${rowsHtml}</tbody>
+        <tbody>
+          ${games
+            .map((g) => {
+              const focusIsHome = g.homeId === focusTeamId;
+              const my = focusIsHome ? g.homeScore : g.awayScore;
+              const opp = focusIsHome ? g.awayScore : g.homeScore;
+              const resType = my > opp ? 'win' : my === opp ? 'draw' : 'loss';
+              const resText = resType === 'win' ? '勝' : resType === 'draw' ? '平' : '負';
+              const resCls = resType === 'win' ? 'c-win' : resType === 'draw' ? 'c-draw' : 'c-loss';
+
+              const totalGoals = g.homeScore + g.awayScore;
+              const isOver = totalGoals >= 3;
+              const ouCls = isOver ? 'c-win' : 'c-loss';
+              const ouText = isOver ? '大' : '小';
+
+              const homeDisp = focusIsHome && focusNameCh ? focusNameCh : g.homeName;
+              const awayDisp = !focusIsHome && focusNameCh ? focusNameCh : g.awayName;
+
+              return `
+                <tr>
+                  <td class="hist-date-cell">
+                    <span class="hist-date">${esc(g.dateYYMMDD)}</span>
+                    <span class="hist-lg">${esc(g.leagueShort)}</span>
+                  </td>
+                  <td class="hist-home ${focusIsHome ? resCls : ''}">${esc(homeDisp)}</td>
+                  <td class="hist-score">${g.homeScore}-${g.awayScore}</td>
+                  <td class="hist-away ${!focusIsHome ? resCls : ''}">${esc(awayDisp)}</td>
+                  <td class="hist-res ${resCls}">${resText}</td>
+                  <td class="hist-ou ${ouCls}">2.5<br/>${ouText}</td>
+                </tr>
+              `;
+            })
+            .join('')}
+        </tbody>
       </table>
+    `;
+  };
+
+  const renderFormSummary = (games, focusTeamId, labelPrefix) => {
+    if (!games || games.length === 0) return '';
+    let w = 0, dr = 0, l = 0, over25 = 0, btts = 0;
+    for (const g of games) {
+      const isHome = g.homeId === focusTeamId;
+      const my = isHome ? g.homeScore : g.awayScore;
+      const opp = isHome ? g.awayScore : g.homeScore;
+      if (my > opp) w++;
+      else if (my === opp) dr++;
+      else l++;
+      if (g.homeScore + g.awayScore >= 3) over25++;
+      if (g.homeScore > 0 && g.awayScore > 0) btts++;
+    }
+    const n = games.length;
+    const winPct = Math.round((w / n) * 100);
+    const overPct = Math.round((over25 / n) * 100);
+    return `
+      <div class="form-summary-box">
+        <div class="form-summary-main">
+          ${esc(labelPrefix)} ${n} 場
+          <span class="c-win">${w}勝</span>
+          <span class="c-draw">${dr}平</span>
+          <span class="c-loss">${l}負</span>
+          · 勝率 <span class="c-win">${winPct}%</span>
+          · 大球率 <span class="c-win">${overPct}%</span>
+        </div>
+        <div class="form-summary-grid">
+          <span>大於 2.5 球：<strong>${over25} 場</strong></span>
+          <span>兩隊均有入球：<strong>${btts} 場</strong></span>
+        </div>
+      </div>
+    `;
+  };
+
+  // --------------------------------------------------------------------------
+  // 圖二: 對賽往績 (Head-to-Head)
+  // --------------------------------------------------------------------------
+  const rawH2h = d?.h2h || [];
+  const filteredH2h = state.h2hSameVenue
+    ? rawH2h.filter((g) => g.homeId === homeId)
+    : rawH2h;
+
+  const h2hCard = `
+    <div class="d-card">
+      <div class="d-card-head">
+        <div class="d-card-title">對賽往績</div>
+        <label class="d-check-toggle">
+          <input type="checkbox" data-hist-toggle="h2hSameVenue" ${state.h2hSameVenue ? 'checked' : ''} />
+          <span>主客相同</span>
+        </label>
+      </div>
+      ${renderFormSummary(filteredH2h, homeId, '對賽近')}
+      ${renderHistoryTable(filteredH2h.slice(0, 10), homeId, m.homeCh)}
     </div>
   `;
 
-  return teamsCard + fullTableCard;
+  // --------------------------------------------------------------------------
+  // 圖三: 主隊近10場成績
+  // --------------------------------------------------------------------------
+  const rawHomeRec = d?.homeRecent || [];
+  const homeRec = (state.homeSameVenue ? rawHomeRec.filter((g) => g.homeId === homeId) : rawHomeRec).slice(0, 10);
+
+  const homeRecentCard = `
+    <div class="d-card">
+      <div class="d-card-head">
+        <div class="d-card-title">主隊近10場 · ${esc(m.homeCh)}</div>
+        <label class="d-check-toggle">
+          <input type="checkbox" data-hist-toggle="homeSameVenue" ${state.homeSameVenue ? 'checked' : ''} />
+          <span>同主客</span>
+        </label>
+      </div>
+      ${renderFormSummary(homeRec, homeId, '近')}
+      ${renderHistoryTable(homeRec, homeId, m.homeCh)}
+    </div>
+  `;
+
+  // --------------------------------------------------------------------------
+  // 圖四: 客隊近10場成績
+  // --------------------------------------------------------------------------
+  const rawAwayRec = d?.awayRecent || [];
+  const awayRec = (state.awaySameVenue ? rawAwayRec.filter((g) => g.awayId === awayId) : rawAwayRec).slice(0, 10);
+
+  const awayRecentCard = `
+    <div class="d-card">
+      <div class="d-card-head">
+        <div class="d-card-title">客隊近10場 · ${esc(m.awayCh)}</div>
+        <label class="d-check-toggle">
+          <input type="checkbox" data-hist-toggle="awaySameVenue" ${state.awaySameVenue ? 'checked' : ''} />
+          <span>同主客</span>
+        </label>
+      </div>
+      ${renderFormSummary(awayRec, awayId, '近')}
+      ${renderHistoryTable(awayRec, awayId, m.awayCh)}
+    </div>
+  `;
+
+  // --------------------------------------------------------------------------
+  // 完整聯賽積分榜
+  // --------------------------------------------------------------------------
+  let fullTableCard = '';
+  if (standings.length > 0) {
+    const rowsHtml = standings
+      .map((e) => {
+        const cls = hSt && e.teamId === hSt.teamId ? 'hl-home' : aSt && e.teamId === aSt.teamId ? 'hl-away' : '';
+        return `
+          <tr class="${cls}">
+            <td>${e.rank}</td>
+            <td class="st-team-col">${esc(e.teamShort)}</td>
+            <td>${e.played}</td>
+            <td>${e.wins}/${e.draws}/${e.losses}</td>
+            <td>${e.gf}:${e.ga}</td>
+            <td class="pts-red">${e.pts}</td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    fullTableCard = `
+      <div class="d-card">
+        <div class="d-card-head"><div class="d-card-title">${esc(m.leagueShort)} 完整積分榜</div></div>
+        <table class="standings-table">
+          <thead>
+            <tr><th>#</th><th class="st-team-col">球隊</th><th>賽</th><th>勝/平/負</th><th>得:失</th><th>積分</th></tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  if (!splitsCard && rawH2h.length === 0 && rawHomeRec.length === 0 && rawAwayRec.length === 0 && !fullTableCard) {
+    return `
+      <div class="d-card">
+        <div class="d-card-head"><div class="d-card-title">賽事統計</div></div>
+        <div class="d-empty">此賽事／盃賽暫無詳細積分及往績資料</div>
+      </div>
+    `;
+  }
+
+  return splitsCard + h2hCard + homeRecentCard + awayRecentCard + fullTableCard;
 }
 
 function openLeagueFilter() {
@@ -1046,6 +1220,17 @@ function bindEvents() {
     }
     const m = state.matches.find((x) => x.id === state.detailMatchId);
     if (m) renderDetailBody(m);
+  });
+
+  els.detailPageBody.addEventListener('change', (e) => {
+    const chk = e.target.closest('[data-hist-toggle]');
+    if (!chk) return;
+    const key = chk.dataset.histToggle;
+    if (key in state) {
+      state[key] = chk.checked;
+      const m = state.matches.find((x) => x.id === state.detailMatchId);
+      if (m) renderDetailBody(m);
+    }
   });
 
   document.addEventListener('visibilitychange', () => {

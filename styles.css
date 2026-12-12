@@ -1644,4 +1644,141 @@ button {
   color: var(--text-muted);
 }
 
+/* ==========================================================================
+   統計 Tab: 對賽往績 (H2H) & 主客隊近10場成績 (IMG_2646 - IMG_2649)
+   ========================================================================== */
+.d-check-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-sub);
+  cursor: pointer;
+}
+
+.d-check-toggle input {
+  accent-color: var(--accent-blue);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+}
+
+.form-summary-box {
+  background: var(--bg-page);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--text-sub);
+  text-align: center;
+  line-height: 1.6;
+}
+
+.form-summary-main {
+  font-weight: 600;
+}
+
+.form-summary-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-row);
+  font-size: 11.5px;
+}
+
+.c-win { color: #dc2626; font-weight: 700; }
+.c-draw { color: #1e7cf7; font-weight: 700; }
+.c-loss { color: #16a34a; font-weight: 700; }
+
+.hist-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hist-table th {
+  color: var(--text-muted);
+  font-weight: 600;
+  padding: 6px 2px;
+  border-bottom: 1px solid var(--border-row);
+  text-align: center;
+  font-size: 11px;
+}
+
+.hist-table td {
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--border-row);
+  vertical-align: middle;
+}
+
+.hist-table tr:last-child td {
+  border-bottom: none;
+}
+
+.hist-date-cell {
+  width: 66px;
+  text-align: left;
+  line-height: 1.25;
+}
+
+.hist-date {
+  display: block;
+  font-size: 11px;
+  color: var(--text-sub);
+}
+
+.hist-lg {
+  display: block;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 64px;
+}
+
+.hist-home {
+  text-align: right;
+  padding-right: 4px;
+  max-width: 82px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hist-score {
+  width: 38px;
+  text-align: center;
+  font-weight: 800;
+  font-size: 12.5px;
+}
+
+.hist-away {
+  text-align: left;
+  padding-left: 4px;
+  max-width: 82px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hist-res {
+  width: 30px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 11.5px;
+}
+
+.hist-ou {
+  width: 34px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+
 

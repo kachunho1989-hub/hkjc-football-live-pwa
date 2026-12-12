@@ -432,16 +432,226 @@ export async function fetchMatchDetailStats(match) {
     return best;
   };
 
+  const homeStanding = findStanding(evInfo?.homeTeamId, match.homeEn);
+  const awayStanding = findStanding(evInfo?.awayTeamId, match.awayEn);
+
+  const homeId = evInfo?.homeTeamId || homeStanding?.teamId || '';
+  const awayId = evInfo?.awayTeamId || awayStanding?.teamId || '';
+
+  // Fetch league splits (總/主/客/近6), last 10 matches for both teams, and H2H in parallel
+  let homeSplits = null;
+  let awaySplits = null;
+  let homeRecent = [];
+  let awayRecent = [];
+  let h2h = [];
+
+  if (homeId || awayId) {
+    const [hLeagueRes, aLeagueRes, hAllRes, aAllRes] = await Promise.allSettled([
+      homeId ? fetchTeamLeagueGames(slug, homeId) : Promise.resolve([]),
+      awayId ? fetchTeamLeagueGames(slug, awayId) : Promise.resolve([]),
+      homeId ? fetchTeamAllHistory(homeId, 4) : Promise.resolve([]),
+      awayId ? fetchTeamAllHistory(awayId, 2) : Promise.resolve([]),
+    ]);
+
+    const hLeagueGames = hLeagueRes.status === 'fulfilled' ? hLeagueRes.value : [];
+    const aLeagueGames = aLeagueRes.status === 'fulfilled' ? aLeagueRes.value : [];
+    const hAllGames = hAllRes.status === 'fulfilled' ? hAllRes.value : [];
+    const aAllGames = aAllRes.status === 'fulfilled' ? aAllRes.value : [];
+
+    if (homeStanding || hLeagueGames.length > 0) {
+      homeSplits = computeTeamSplits(homeStanding, hLeagueGames, homeId);
+    }
+    if (awayStanding || aLeagueGames.length > 0) {
+      awaySplits = computeTeamSplits(awayStanding, aLeagueGames, awayId);
+    }
+
+    homeRecent = hAllGames.slice(0, 15);
+    awayRecent = aAllGames.slice(0, 15);
+
+    if (homeId && awayId) {
+      h2h = hAllGames
+        .filter((g) => g.homeId === awayId || g.awayId === awayId)
+        .slice(0, 10);
+    }
+  }
+
   return {
     matched: Boolean(evInfo || standings.length > 0),
     slug,
     venue: evInfo?.venue || '',
-    homeLogo: evInfo?.homeLogo || '',
-    awayLogo: evInfo?.awayLogo || '',
+    homeLogo: evInfo?.homeLogo || homeStanding?.logo || '',
+    awayLogo: evInfo?.awayLogo || awayStanding?.logo || '',
+    homeId,
+    awayId,
     events,
     stats,
     standings,
-    homeStanding: findStanding(evInfo?.homeTeamId, match.homeEn),
-    awayStanding: findStanding(evInfo?.awayTeamId, match.awayEn),
+    homeStanding,
+    awayStanding,
+    homeSplits,
+    awaySplits,
+    homeRecent,
+    awayRecent,
+    h2h,
   };
 }
+
+// ============================================================================
+// Team Schedule, 總/主/客/近6 Splits, Recent 10 Matches & H2H Helpers
+// ============================================================================
+const historyCache = new Map(); // key -> { ts, games }
+
+function parseEspnScheduleEvent(ev) {
+  const comp = ev?.competitions?.[0];
+  if (!comp?.status?.type?.completed) return null;
+  const competitors = comp.competitors || [];
+  if (competitors.length < 2) return null;
+
+  const home = competitors.find((c) => c.homeAway === 'home') || competitors[0];
+  const away = competitors.find((c) => c.homeAway === 'away') || competitors[1];
+  const hScore = parseInt(home?.score?.displayValue ?? home?.score, 10);
+  const aScore = parseInt(away?.score?.displayValue ?? away?.score, 10);
+  if (Number.isNaN(hScore) || Number.isNaN(aScore)) return null;
+
+  const dt = new Date(ev.date);
+  const hk = new Date(dt.getTime() + 8 * 3600 * 1000);
+  const yy = String(hk.getUTCFullYear()).slice(-2);
+  const mo = String(hk.getUTCMonth() + 1).padStart(2, '0');
+  const da = String(hk.getUTCDate()).padStart(2, '0');
+
+  const rawLeague = ev.league?.shortName || ev.league?.abbreviation || ev.season?.displayName || '';
+  const leagueShort = shortenEspnLeague(rawLeague);
+
+  return {
+    id: String(ev.id),
+    ts: dt.getTime(),
+    dateYYMMDD: `${yy}-${mo}-${da}`,
+    leagueShort,
+    homeId: String(home?.team?.id || ''),
+    awayId: String(away?.team?.id || ''),
+    homeName: home?.team?.shortDisplayName || home?.team?.displayName || '',
+    awayName: away?.team?.shortDisplayName || away?.team?.displayName || '',
+    homeScore: hScore,
+    awayScore: aScore,
+  };
+}
+
+function shortenEspnLeague(name) {
+  const s = String(name || '');
+  if (/premier league/i.test(s) && /english/i.test(s)) return '英超';
+  if (/championship/i.test(s) && /english/i.test(s)) return '英冠';
+  if (/fa cup/i.test(s)) return '英足盃';
+  if (/carabao|league cup/i.test(s)) return '英聯盃';
+  if (/la ?liga|spanish/i.test(s)) return '西甲';
+  if (/serie a/i.test(s)) return '意甲';
+  if (/bundesliga/i.test(s) && !/austrian/i.test(s)) return '德甲';
+  if (/austrian/i.test(s)) return '奧甲';
+  if (/ligue 1/i.test(s)) return '法甲';
+  if (/champions league/i.test(s) && /uefa/i.test(s)) return '歐聯';
+  if (/europa league/i.test(s)) return '歐霸';
+  if (/conference league/i.test(s)) return '歐協聯';
+  if (/afc champions/i.test(s)) return '亞冠';
+  if (/a-league/i.test(s)) return '澳職';
+  if (/australia cup/i.test(s)) return '澳足總';
+  if (/j\.?league|j1/i.test(s)) return '日職聯';
+  if (/k league/i.test(s)) return '韓K聯';
+  if (/eredivisie/i.test(s)) return '荷甲';
+  if (/eerste/i.test(s)) return '荷乙';
+  if (/primeira|portuguese/i.test(s)) return '葡超';
+  if (/scottish/i.test(s)) return '蘇超';
+  return s.replace(/^\d{4}(-\d{2})?\s+/, '').slice(0, 8) || '賽事';
+}
+
+async function fetchTeamLeagueGames(slug, teamId) {
+  const key = `lg:${slug}:${teamId}`;
+  const cached = historyCache.get(key);
+  if (cached && Date.now() - cached.ts < 10 * 60 * 1000) return cached.games;
+
+  try {
+    const data = await fetchJson(`${ESPN_SITE}/${slug}/teams/${teamId}/schedule`);
+    const games = (data?.events || [])
+      .map(parseEspnScheduleEvent)
+      .filter(Boolean)
+      .sort((a, b) => b.ts - a.ts);
+    historyCache.set(key, { ts: Date.now(), games });
+    return games;
+  } catch {
+    return [];
+  }
+}
+
+async function fetchTeamAllHistory(teamId, seasonsBack = 2) {
+  const key = `all:${teamId}:${seasonsBack}`;
+  const cached = historyCache.get(key);
+  if (cached && Date.now() - cached.ts < 10 * 60 * 1000) return cached.games;
+
+  const curYear = new Date().getUTCFullYear();
+  const urls = [`${ESPN_SITE}/all/teams/${teamId}/schedule`];
+  for (let i = 1; i <= seasonsBack; i++) {
+    urls.push(`${ESPN_SITE}/all/teams/${teamId}/schedule?season=${curYear - i}`);
+  }
+
+  const results = await Promise.allSettled(urls.map((u) => fetchJson(u, 9000)));
+  const byId = new Map();
+  for (const r of results) {
+    if (r.status !== 'fulfilled') continue;
+    for (const ev of r.value?.events || []) {
+      const g = parseEspnScheduleEvent(ev);
+      if (g && !byId.has(g.id)) byId.set(g.id, g);
+    }
+  }
+  const games = Array.from(byId.values()).sort((a, b) => b.ts - a.ts);
+  historyCache.set(key, { ts: Date.now(), games });
+  return games;
+}
+
+function summarizeGames(games, teamId) {
+  let played = 0;
+  let wins = 0;
+  let draws = 0;
+  let losses = 0;
+  let gf = 0;
+  let ga = 0;
+  for (const g of games) {
+    const isHome = g.homeId === teamId;
+    const my = isHome ? g.homeScore : g.awayScore;
+    const opp = isHome ? g.awayScore : g.homeScore;
+    played++;
+    gf += my;
+    ga += opp;
+    if (my > opp) wins++;
+    else if (my === opp) draws++;
+    else losses++;
+  }
+  const pts = wins * 3 + draws;
+  const winRate = played > 0 ? `${Math.round((wins / played) * 100)}%` : '0%';
+  return { played, wins, draws, losses, gf, ga, pts, winRate };
+}
+
+function computeTeamSplits(standing, leagueGames, teamId) {
+  const overall = standing
+    ? {
+        played: standing.played,
+        wins: standing.wins,
+        draws: standing.draws,
+        losses: standing.losses,
+        gf: standing.gf,
+        ga: standing.ga,
+        pts: standing.pts,
+        rank: standing.rank,
+        winRate: standing.winRate,
+      }
+    : { ...summarizeGames(leagueGames, teamId), rank: '—' };
+
+  const homeGames = leagueGames.filter((g) => g.homeId === teamId);
+  const awayGames = leagueGames.filter((g) => g.awayId === teamId);
+  const recent6 = leagueGames.slice(0, 6);
+
+  return {
+    overall,
+    home: { ...summarizeGames(homeGames, teamId), rank: '—' },
+    away: { ...summarizeGames(awayGames, teamId), rank: '—' },
+    recent: { ...summarizeGames(recent6, teamId), rank: '—' },
+  };
+}
+
