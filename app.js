@@ -1,5 +1,5 @@
 import { fetchAllHKJCMatches } from './api.js';
-import { fetchMatchDetailStats } from './statsApi.js';
+import { fetchMatchDetailStats, enrichMatchesRedCards } from './statsApi.js';
 
 const STORAGE = {
   STARRED: 'hkjc_fb_starred_v1',
@@ -303,6 +303,10 @@ async function refreshMatches(manual = false) {
     els.statusText.textContent = `馬會共 ${matches.length} 場賽事 · 更新於 ${hh}:${mm}:${ss}`;
 
     renderMatchList();
+    // Non-blocking background enrichment for red card badges on main scoreboard
+    enrichMatchesRedCards(state.matches).then((changed) => {
+      if (changed) renderMatchList();
+    });
     if (state.detailMatchId) {
       openMatchDetail(state.detailMatchId, true);
     }
@@ -433,13 +437,16 @@ function renderMatchRow(m) {
       ? `<div class="row-extra-note">加時 [${m.extraHome}-${m.extraAway}]</div>`
       : '';
 
+  const homeRedBadge = m.homeRed > 0 ? `<span class="red-card-badge" title="紅牌">${m.homeRed}</span>` : '';
+  const awayRedBadge = m.awayRed > 0 ? `<span class="red-card-badge" title="紅牌">${m.awayRed}</span>` : '';
+
   const homeInner = homeScored
-    ? `<span class="team-goal-badge"><span class="goal-ball">⚽</span>${esc(m.homeCh)}</span>`
-    : esc(m.homeCh);
+    ? `${homeRedBadge}<span class="team-goal-badge"><span class="goal-ball">⚽</span>${esc(m.homeCh)}</span>`
+    : `${homeRedBadge}<span class="team-name-txt">${esc(m.homeCh)}</span>`;
 
   const awayInner = awayScored
-    ? `<span class="team-goal-badge">${esc(m.awayCh)}<span class="goal-ball">⚽</span></span>`
-    : `<span class="team-name-txt">${esc(m.awayCh)}</span>`;
+    ? `<span class="team-goal-badge">${esc(m.awayCh)}<span class="goal-ball">⚽</span></span>${awayRedBadge}`
+    : `<span class="team-name-txt">${esc(m.awayCh)}</span>${awayRedBadge}`;
 
   return `
     <article class="match-row ${isGoalActive ? 'goal-active' : ''}" data-match-id="${esc(m.id)}">

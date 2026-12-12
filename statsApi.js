@@ -655,3 +655,81 @@ function computeTeamSplits(standing, leagueGames, teamId) {
   };
 }
 
+// ============================================================================
+// Main Page Red Card Enrichment (Non-blocking, 1 scoreboard fetch per league)
+// ============================================================================
+export async function enrichMatchesRedCards(matches) {
+  // Only enrich live or recently finished matches (within last 24h)
+  const now = Date.now();
+  const candidates = matches.filter(
+    (m) => m.isLive || (m.isFinished && now - m.kickOffTs < 28 * 3600 * 1000)
+  );
+  if (candidates.length === 0) return false;
+
+  const bySlug = new Map();
+  for (const m of candidates) {
+    const slug = resolveEspnSlug(m);
+    if (!slug) continue;
+    if (!bySlug.has(slug)) bySlug.set(slug, []);
+    bySlug.get(slug).push(m);
+  }
+  if (bySlug.size === 0) return false;
+
+  let changed = false;
+  await Promise.allSettled(
+    Array.from(bySlug.entries()).map(async ([slug, slugMatches]) => {
+      const events = await getScoreboardEvents(slug, '').catch(() => []);
+      if (!events.length) return;
+
+      for (const m of slugMatches) {
+        const matchedEv = findMatchedEventRaw(events, m);
+        if (!matchedEv) continue;
+        const comp = matchedEv.competitions?.[0];
+        if (!comp?.details) continue;
+
+        const homeComp = comp.competitors?.find((c) => c.homeAway === 'home') || comp.competitors?.[0];
+        const awayComp = comp.competitors?.find((c) => c.homeAway === 'away') || comp.competitors?.[1];
+        const hId = String(homeComp?.team?.id || '');
+        const aId = String(awayComp?.team?.id || '');
+
+        let hRed = 0;
+        let aRed = 0;
+        for (const d of comp.details) {
+          if (d.redCard) {
+            const tid = String(d.team?.id || '');
+            if (tid === hId) hRed++;
+            else if (tid === aId) aRed++;
+          }
+        }
+        if (m.homeRed !== hRed || m.awayRed !== aRed) {
+          m.homeRed = hRed;
+          m.awayRed = aRed;
+          changed = true;
+        }
+      }
+    })
+  );
+
+  return changed;
+}
+
+function findMatchedEventRaw(events, match) {
+  let best = null;
+  let bestScore = 0;
+  for (const ev of events) {
+    const comp = ev.competitions?.[0];
+    if (!comp?.competitors || comp.competitors.length < 2) continue;
+    const home = comp.competitors.find((c) => c.homeAway === 'home') || comp.competitors[0];
+    const away = comp.competitors.find((c) => c.homeAway === 'away') || comp.competitors[1];
+    const sH = teamSimilarity(match.homeEn, home?.team?.displayName || home?.team?.shortDisplayName || '');
+    const sA = teamSimilarity(match.awayEn, away?.team?.displayName || away?.team?.shortDisplayName || '');
+    const avg = (sH + sA) / 2;
+    if (avg > bestScore && sH >= 0.35 && sA >= 0.35) {
+      bestScore = avg;
+      best = ev;
+    }
+  }
+  return best;
+}
+
+
