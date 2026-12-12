@@ -970,3 +970,153 @@ button {
   z-index: 60;
   white-space: nowrap;
 }
+
+/* ==========================================================================
+   7M-Style Goal Highlight (Scoring Team Turns Bright Red + Ball Icon)
+   ========================================================================== */
+.match-row.goal-active {
+  background: #fff5f5;
+  box-shadow: inset 3px 0 0 #dc2626;
+}
+
+:root[data-theme="dark"] .match-row.goal-active {
+  background: rgba(220, 38, 38, 0.14);
+}
+
+.team-goal-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #dc2626;
+  color: #ffffff !important;
+  padding: 1px 7px;
+  border-radius: 4px;
+  font-weight: 800;
+  animation: sevenMRedFlash 0.9s ease-in-out infinite;
+}
+
+@keyframes sevenMRedFlash {
+  0%, 100% { background: #dc2626; box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55); }
+  50% { background: #ef4444; box-shadow: 0 0 0 4px rgba(220, 38, 38, 0); }
+}
+
+.goal-ball {
+  font-size: 12px;
+  line-height: 1;
+}
+
+.score-center.goal-score-pop {
+  color: #dc2626 !important;
+  transform: scale(1.12);
+}
+
+/* 7M-Style Floating Goal Banner */
+.goal-banner-stack {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--bottom-h) + var(--safe-bottom) + 10px);
+  width: calc(100% - 24px);
+  max-width: 536px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 55;
+  pointer-events: none;
+}
+
+.goal-banner {
+  pointer-events: auto;
+  background: #fffbeb;
+  border: 1.5px solid #dc2626;
+  border-radius: 12px;
+  padding: 10px 12px;
+  box-shadow: 0 8px 24px rgba(220, 38, 38, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  animation: slideUpBanner 0.25s ease;
+  color: #111827;
+}
+
+:root[data-theme="dark"] .goal-banner {
+  background: #1f1618;
+  color: #f9fafb;
+}
+
+@keyframes slideUpBanner {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.goal-banner-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.goal-banner-tag {
+  font-size: 11px;
+  font-weight: 800;
+  color: #dc2626;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.goal-banner-teams {
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.goal-scorer-red {
+  color: #ffffff;
+  background: #dc2626;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-weight: 800;
+}
+
+.goal-banner-score {
+  color: #dc2626;
+  font-weight: 900;
+  margin: 0 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.goal-banner-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(220, 38, 38, 0.12);
+  color: #dc2626;
+  font-size: 12px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.sheet-test-btn {
+  width: 100%;
+  padding: 11px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.sheet-test-btn:active {
+  transform: scale(0.98);
+  opacity: 0.9;
+}
+

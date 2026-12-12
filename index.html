@@ -166,13 +166,21 @@
           </label>
         </div>
         <div class="set-row">
-          <span>入球提示閃動效果</span>
+          <span>7M 風格入波紅底提示</span>
           <label class="toggle-switch">
             <input type="checkbox" id="chk-goal-flash" checked />
             <span class="slider"></span>
           </label>
         </div>
+        <div class="set-row">
+          <span>入球提示音效</span>
+          <label class="toggle-switch">
+            <input type="checkbox" id="chk-goal-sound" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
       </div>
+      <button id="btn-test-goal" class="sheet-test-btn">⚽ 試玩 7M 入球提示效果</button>
       <div class="ios-tip-box">
         <strong>iPhone 加入主畫面：</strong>
         在 Safari 按右下角 <code>•••</code> → <strong>分享</strong> → <strong>加入主畫面</strong>。
@@ -181,6 +189,9 @@
         數據即時源自香港賽馬會官方 GraphQL 介面，僅顯示馬會開盤足球賽事。
       </div>
     </div>
+
+    <!-- 7M-Style Floating Goal Alert Banner Stack -->
+    <div id="goal-banner-stack" class="goal-banner-stack" aria-live="assertive"></div>
 
     <!-- Toast -->
     <div id="toast" class="toast hidden" role="status"></div>

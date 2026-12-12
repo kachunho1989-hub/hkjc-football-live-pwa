@@ -7,8 +7,8 @@ const STORAGE = {
 
 const state = {
   matches: [],
-  prevScores: new Map(), // matchId -> "h:a" for goal flash detection
-  flashedIds: new Set(),
+  prevScores: new Map(), // matchId -> { h, a } for per-side goal detection
+  goalEvents: new Map(), // matchId -> { side: 'home'|'away'|'both', until: ts }
   updatedAt: null,
   loading: false,
 
@@ -23,11 +23,13 @@ const state = {
     refreshSec: 20,
     showId: false,
     goalFlash: true,
+    goalSound: true,
     ...loadJSON(STORAGE.SETTINGS, {}),
   },
 
   countdown: 20,
   timerId: null,
+  testSideToggle: false,
 };
 
 function loadJSON(key, fallback) {
@@ -92,6 +94,9 @@ const els = {
   segInterval: $('seg-interval'),
   chkShowId: $('chk-show-id'),
   chkGoalFlash: $('chk-goal-flash'),
+  chkGoalSound: $('chk-goal-sound'),
+  btnTestGoal: $('btn-test-goal'),
+  goalBannerStack: $('goal-banner-stack'),
   toast: $('toast'),
 };
 
@@ -137,6 +142,85 @@ function updateStarCount() {
 }
 
 // ============================================================================
+// 7M-Style Goal Alert (Sound + Red Team Highlight + Floating Banner)
+// ============================================================================
+function playGoalChime() {
+  if (!state.settings.goalSound) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    // Crisp 2-tone football broadcast chime (G5 -> C6)
+    const freqs = [784, 1046.5];
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now + idx * 0.14);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.22, now + idx * 0.14 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.42);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.14);
+      osc.stop(now + idx * 0.14 + 0.45);
+    });
+  } catch {
+    // Ignore autoplay restriction before user interaction
+  }
+}
+
+function showGoalBanner(m, side, isDemo = false) {
+  const homeCls = side === 'home' || side === 'both' ? 'goal-scorer-red' : '';
+  const awayCls = side === 'away' || side === 'both' ? 'goal-scorer-red' : '';
+  const scoreH = m.homeScore !== null ? m.homeScore : 0;
+  const scoreA = m.awayScore !== null ? m.awayScore : 0;
+
+  const banner = document.createElement('div');
+  banner.className = 'goal-banner';
+  banner.innerHTML = `
+    <div class="goal-banner-left">
+      <div class="goal-banner-tag">
+        <span>⚽ 入球！${isDemo ? '(試玩)' : ''}</span>
+        <span>${esc(m.leagueShort)}</span>
+        <span>${esc(m.statusLabel)}</span>
+      </div>
+      <div class="goal-banner-teams">
+        <span class="${homeCls}">${esc(m.homeCh)}</span>
+        <span class="goal-banner-score">${scoreH}:${scoreA}</span>
+        <span class="${awayCls}">${esc(m.awayCh)}</span>
+      </div>
+    </div>
+    <button class="goal-banner-close" aria-label="關閉">✕</button>
+  `;
+
+  banner.querySelector('.goal-banner-close').addEventListener('click', () => banner.remove());
+  els.goalBannerStack.appendChild(banner);
+
+  // Keep at most 2 banners stacked
+  while (els.goalBannerStack.children.length > 2) {
+    els.goalBannerStack.firstElementChild.remove();
+  }
+  setTimeout(() => banner.remove(), 10000);
+}
+
+function registerGoalEvent(m, side, durationMs = 30000, isDemo = false) {
+  const until = Date.now() + durationMs;
+  state.goalEvents.set(m.id, { side, until });
+  playGoalChime();
+  showGoalBanner(m, side, isDemo);
+
+  setTimeout(() => {
+    const ev = state.goalEvents.get(m.id);
+    if (ev && ev.until <= Date.now()) {
+      state.goalEvents.delete(m.id);
+      renderMatchList();
+    }
+  }, durationMs + 100);
+}
+
+// ============================================================================
 // Data Loading & Goal Flash Detection
 // ============================================================================
 async function refreshMatches(manual = false) {
@@ -151,15 +235,24 @@ async function refreshMatches(manual = false) {
   try {
     const { matches, updatedAt } = await fetchAllHKJCMatches();
 
-    // Detect score changes for goal flash
-    state.flashedIds.clear();
+    // Prune expired goal events
+    const nowTs = Date.now();
+    for (const [id, ev] of state.goalEvents.entries()) {
+      if (ev.until <= nowTs) state.goalEvents.delete(id);
+    }
+
+    // Detect per-side score increases (7M style: highlight exact scoring team in red!)
     if (state.prevScores.size > 0 && state.settings.goalFlash) {
       for (const m of matches) {
         if (m.homeScore !== null && m.awayScore !== null) {
-          const cur = `${m.homeScore}:${m.awayScore}`;
           const prev = state.prevScores.get(m.id);
-          if (prev && prev !== cur) {
-            state.flashedIds.add(m.id);
+          if (prev) {
+            const homeScored = m.homeScore > prev.h;
+            const awayScored = m.awayScore > prev.a;
+            if (homeScored || awayScored) {
+              const side = homeScored && awayScored ? 'both' : homeScored ? 'home' : 'away';
+              registerGoalEvent(m, side, 30000, false);
+            }
           }
         }
       }
@@ -167,7 +260,7 @@ async function refreshMatches(manual = false) {
     state.prevScores.clear();
     for (const m of matches) {
       if (m.homeScore !== null && m.awayScore !== null) {
-        state.prevScores.set(m.id, `${m.homeScore}:${m.awayScore}`);
+        state.prevScores.set(m.id, { h: m.homeScore, a: m.awayScore });
       }
     }
 
@@ -279,7 +372,10 @@ function getVisibleMatches() {
 // ============================================================================
 function renderMatchRow(m) {
   const isStarred = state.starred.has(m.id);
-  const flashCls = state.flashedIds.has(m.id) ? 'goal-flash' : '';
+  const goalEv = state.goalEvents.get(m.id);
+  const isGoalActive = Boolean(goalEv && goalEv.until > Date.now());
+  const homeScored = isGoalActive && (goalEv.side === 'home' || goalEv.side === 'both');
+  const awayScored = isGoalActive && (goalEv.side === 'away' || goalEv.side === 'both');
 
   const stCls =
     m.statusCode === 'LIVE'
@@ -292,7 +388,7 @@ function renderMatchRow(m) {
 
   const scoreHtml =
     m.homeScore !== null && m.awayScore !== null
-      ? `<div class="score-center ${m.isLive ? 'live-score' : ''}">${m.homeScore}:${m.awayScore}</div>`
+      ? `<div class="score-center ${m.isLive ? 'live-score' : ''} ${isGoalActive ? 'goal-score-pop' : ''}">${m.homeScore}:${m.awayScore}</div>`
       : `<div class="score-center pre-score">VS</div>`;
 
   const htHtml =
@@ -312,8 +408,16 @@ function renderMatchRow(m) {
       ? `<div class="row-extra-note">加時 [${m.extraHome}-${m.extraAway}]</div>`
       : '';
 
+  const homeInner = homeScored
+    ? `<span class="team-goal-badge"><span class="goal-ball">⚽</span>${esc(m.homeCh)}</span>`
+    : esc(m.homeCh);
+
+  const awayInner = awayScored
+    ? `<span class="team-goal-badge">${esc(m.awayCh)}<span class="goal-ball">⚽</span></span>`
+    : `<span class="team-name-txt">${esc(m.awayCh)}</span>`;
+
   return `
-    <article class="match-row ${flashCls}" data-match-id="${esc(m.id)}">
+    <article class="match-row ${isGoalActive ? 'goal-active' : ''}" data-match-id="${esc(m.id)}">
       <button class="row-star ${isStarred ? 'starred' : ''}" data-star-id="${esc(m.id)}" aria-label="關注賽事">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="${isStarred ? 'currentColor' : 'currentColor'}" opacity="${isStarred ? '1' : '0.45'}">
           <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
@@ -333,9 +437,9 @@ function renderMatchRow(m) {
           </div>
         </div>
         <div class="row-score-grid">
-          <div class="team-home">${esc(m.homeCh)}</div>
+          <div class="team-home">${homeInner}</div>
           ${scoreHtml}
-          <div class="team-away"><span class="team-name-txt">${esc(m.awayCh)}</span>${inplayTag}</div>
+          <div class="team-away">${awayInner}${inplayTag}</div>
         </div>
         ${extraNote}
       </div>
@@ -592,6 +696,26 @@ function bindEvents() {
     saveJSON(STORAGE.SETTINGS, state.settings);
   });
 
+  els.chkGoalSound.addEventListener('change', () => {
+    state.settings.goalSound = els.chkGoalSound.checked;
+    saveJSON(STORAGE.SETTINGS, state.settings);
+    if (state.settings.goalSound) playGoalChime();
+  });
+
+  els.btnTestGoal.addEventListener('click', () => {
+    const visible = getVisibleMatches();
+    const target = visible[0] || state.matches[0];
+    if (!target) {
+      showToast('請先等待賽事載入');
+      return;
+    }
+    state.testSideToggle = !state.testSideToggle;
+    const side = state.testSideToggle ? 'home' : 'away';
+    closeAllSheets();
+    registerGoalEvent(target, side, 15000, true);
+    renderMatchList();
+  });
+
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) refreshMatches(false);
   });
@@ -604,6 +728,7 @@ function init() {
   applyTheme();
   els.chkShowId.checked = Boolean(state.settings.showId);
   els.chkGoalFlash.checked = Boolean(state.settings.goalFlash);
+  els.chkGoalSound.checked = Boolean(state.settings.goalSound);
   els.segInterval.querySelectorAll('button').forEach((b) => {
     b.classList.toggle('active', Number(b.dataset.val) === state.settings.refreshSec);
   });
