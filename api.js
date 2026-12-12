@@ -570,3 +570,24 @@ export async function fetchAllHKJCMatches() {
     updatedAt: new Date(),
   };
 }
+
+// Lightweight single-request live-only fetch for 1-second polling
+export async function fetchLiveOnlyMatches() {
+  const data = await gqlPost(
+    FOOTBALL_MATCHES_QUERY,
+    {
+      fbOddsTypes: ['HAD'],
+      fbOddsTypesM: ['HAD'],
+      inplayOnly: true,
+      showAllMatch: false,
+      startIndex: 1,
+      endIndex: 50,
+    },
+    8000
+  );
+  return {
+    matches: (data?.matches || []).map(normalizeActiveMatch),
+    updatedAt: new Date(),
+  };
+}
+

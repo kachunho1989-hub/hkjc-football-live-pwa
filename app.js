@@ -1,4 +1,4 @@
-import { fetchAllHKJCMatches } from './api.js';
+import { fetchAllHKJCMatches, fetchLiveOnlyMatches } from './api.js';
 import { fetchMatchDetailStats, enrichMatchesRedCards } from './statsApi.js';
 
 const STORAGE = {
@@ -11,6 +11,8 @@ const state = {
   prevScores: new Map(), // matchId -> { h, a } for per-side goal detection
   goalEvents: new Map(), // matchId -> { side: 'home'|'away'|'both', until: ts }
   updatedAt: null,
+  lastFullFetchAt: 0,
+  lastDetailFetchAt: 0,
   loading: false,
 
   activeTab: 'live', // 'live' | 'starred' | 'schedule' | 'finished'
@@ -32,14 +34,14 @@ const state = {
   starred: new Set(loadJSON(STORAGE.STARRED, [])),
   settings: {
     theme: 'light',
-    refreshSec: 20,
+    refreshSec: 1,
     showId: false,
     goalFlash: true,
     goalSound: true,
     ...loadJSON(STORAGE.SETTINGS, {}),
   },
 
-  countdown: 20,
+  countdown: 1,
   timerId: null,
   testSideToggle: false,
 };
@@ -243,19 +245,61 @@ function registerGoalEvent(m, side, durationMs = 30000, isDemo = false) {
 }
 
 // ============================================================================
-// Data Loading & Goal Flash Detection
+// Data Loading & Goal Flash Detection (Smart 1s Live-Only + 60s Full Sync)
 // ============================================================================
 async function refreshMatches(manual = false) {
   if (state.loading) return;
   state.loading = true;
-  els.refreshSvg.classList.add('spin');
+
+  const needFull = manual || state.matches.length === 0 || Date.now() - state.lastFullFetchAt >= 60000;
+  if (manual || state.matches.length === 0) {
+    els.refreshSvg.classList.add('spin');
+  }
 
   if (state.matches.length === 0) {
     els.matchList.innerHTML = `<div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div>`;
   }
 
   try {
-    const { matches, updatedAt } = await fetchAllHKJCMatches();
+    let matches;
+    let updatedAt;
+
+    if (needFull) {
+      const res = await fetchAllHKJCMatches();
+      // Preserve existing red card counts until background enrichment finishes
+      const oldRedMap = new Map(state.matches.map((x) => [x.id, { hr: x.homeRed || 0, ar: x.awayRed || 0 }]));
+      for (const m of res.matches) {
+        const old = oldRedMap.get(m.id);
+        if (old) {
+          m.homeRed = old.hr;
+          m.awayRed = old.ar;
+        }
+      }
+      matches = res.matches;
+      updatedAt = res.updatedAt;
+      state.lastFullFetchAt = Date.now();
+    } else {
+      // Fast 1-second live-only update (1 tiny request!)
+      const res = await fetchLiveOnlyMatches();
+      updatedAt = res.updatedAt;
+      const byId = new Map(state.matches.map((m) => [m.id, m]));
+      for (const liveM of res.matches) {
+        const existing = byId.get(liveM.id);
+        if (existing) {
+          byId.set(liveM.id, {
+            ...existing,
+            ...liveM,
+            htHome: existing.htHome,
+            htAway: existing.htAway,
+            homeRed: existing.homeRed || 0,
+            awayRed: existing.awayRed || 0,
+          });
+        } else {
+          byId.set(liveM.id, liveM);
+        }
+      }
+      matches = Array.from(byId.values());
+    }
 
     // Prune expired goal events
     const nowTs = Date.now();
@@ -303,16 +347,28 @@ async function refreshMatches(manual = false) {
     els.statusText.textContent = `馬會共 ${matches.length} 場賽事 · 更新於 ${hh}:${mm}:${ss}`;
 
     renderMatchList();
-    // Non-blocking background enrichment for red card badges on main scoreboard
-    enrichMatchesRedCards(state.matches).then((changed) => {
-      if (changed) renderMatchList();
-    });
+
+    // Enrich red cards on full sync (every 60s or manual)
+    if (needFull) {
+      enrichMatchesRedCards(state.matches).then((changed) => {
+        if (changed) renderMatchList();
+      });
+    }
+
+    // Keep open detail page score fresh every tick, and full stats every 20s
     if (state.detailMatchId) {
-      openMatchDetail(state.detailMatchId, true);
+      const dm = state.matches.find((x) => x.id === state.detailMatchId);
+      if (dm) renderDetailHero(dm);
+      if (Date.now() - state.lastDetailFetchAt >= 20000) {
+        state.lastDetailFetchAt = Date.now();
+        openMatchDetail(state.detailMatchId, true);
+      }
     }
     if (manual) showToast('已更新馬會最新比分');
   } catch (err) {
-    els.statusText.textContent = '無法連接馬會伺服器，請稍後重試';
+    if (needFull) {
+      els.statusText.textContent = '無法連接馬會伺服器，請稍後重試';
+    }
     if (state.matches.length === 0) {
       els.matchList.innerHTML = `<div class="empty-box"><p>未能載入馬會賽事資料，請按下方「刷新」重試。</p></div>`;
     }
@@ -331,14 +387,14 @@ function resetCountdown() {
     return;
   }
   state.countdown = sec;
-  els.autoTimer.textContent = `${state.countdown}s`;
+  els.autoTimer.textContent = sec === 1 ? '即時 1s' : `${state.countdown}s`;
   state.timerId = setInterval(() => {
     if (document.hidden) return;
     state.countdown -= 1;
     if (state.countdown <= 0) {
       refreshMatches(false);
     } else {
-      els.autoTimer.textContent = `${state.countdown}s`;
+      els.autoTimer.textContent = sec === 1 ? '即時 1s' : `${state.countdown}s`;
     }
   }, 1000);
 }
