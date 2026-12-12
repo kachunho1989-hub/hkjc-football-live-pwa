@@ -445,14 +445,14 @@ button {
 .meta-center {
   text-align: center;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
 .st-ft { color: var(--score-red); }
-.st-live { color: var(--status-live); }
-.st-ht { color: var(--status-ht); }
-.st-pre { color: var(--text-muted); font-weight: 500; }
+.st-live { color: #e03e36; }
+.st-ht { color: #1e7cf7; }
+.st-pre { color: var(--text-muted); font-weight: 400; }
 
 .meta-right {
   display: flex;
@@ -486,7 +486,7 @@ button {
 .team-home {
   text-align: right;
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-main);
   white-space: nowrap;
   overflow: hidden;
@@ -496,7 +496,7 @@ button {
 .team-away {
   text-align: left;
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-main);
   white-space: nowrap;
   overflow: hidden;
@@ -513,7 +513,7 @@ button {
 
 .inplay-mini {
   font-size: 9.5px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--status-live);
   border: 1px solid var(--status-live);
   padding: 0 3px;
@@ -533,7 +533,7 @@ button {
   background: #e11d48;
   color: #ffffff;
   font-size: 10.5px;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
@@ -549,20 +549,24 @@ button {
 
 .score-center {
   text-align: center;
-  font-size: 16px;
-  font-weight: 800;
+  font-size: 15.5px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--score-red);
-  letter-spacing: 0.02em;
+  letter-spacing: 0.03em;
 }
 
 .score-center.live-score {
   color: var(--status-live);
 }
 
+.score-center.ht-score-blue {
+  color: #1e7cf7;
+}
+
 .score-center.pre-score {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 400;
   color: var(--text-muted);
 }
 

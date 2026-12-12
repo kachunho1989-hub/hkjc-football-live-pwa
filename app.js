@@ -468,9 +468,12 @@ function renderMatchRow(m) {
       ? 'st-ft'
       : 'st-pre';
 
+  const scoreColorCls =
+    m.statusCode === 'HT' ? 'ht-score-blue' : m.isLive ? 'live-score' : '';
+
   const scoreHtml =
     m.homeScore !== null && m.awayScore !== null
-      ? `<div class="score-center ${m.isLive ? 'live-score' : ''} ${isGoalActive ? 'goal-score-pop' : ''}">${m.homeScore}:${m.awayScore}</div>`
+      ? `<div class="score-center ${scoreColorCls} ${isGoalActive ? 'goal-score-pop' : ''}">${m.homeScore}:${m.awayScore}</div>`
       : `<div class="score-center pre-score">VS</div>`;
 
   const htHtml =
