@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hkjc-football-v2';
+const CACHE_NAME = 'hkjc-football-v3';
 const APP_SHELL = [
   './',
   './index.html',

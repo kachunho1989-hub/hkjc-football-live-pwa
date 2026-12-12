@@ -353,13 +353,13 @@ function getVisibleMatches() {
   } else if (state.activeTab === 'schedule') {
     list.sort((a, b) => a.kickOffTs - b.kickOffTs);
   } else {
-    // 'live' & 'starred': Live first, then upcoming soonest, then recently finished
-    const rank = (m) => (m.isLive ? 0 : m.isFinished ? 1 : 2);
+    // 'live' & 'starred': Live first, then upcoming soonest, then finished at the bottom
+    const rank = (m) => (m.isLive ? 0 : m.isUpcoming ? 1 : 2);
     list.sort((a, b) => {
       const ra = rank(a);
       const rb = rank(b);
       if (ra !== rb) return ra - rb;
-      if (ra === 1) return b.kickOffTs - a.kickOffTs; // Most recently finished first
+      if (ra === 2) return b.kickOffTs - a.kickOffTs; // Most recently finished first within finished group
       return a.kickOffTs - b.kickOffTs;
     });
   }
