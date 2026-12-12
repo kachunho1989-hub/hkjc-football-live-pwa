@@ -1,4 +1,5 @@
 import { fetchAllHKJCMatches } from './api.js';
+import { fetchMatchDetailStats } from './statsApi.js';
 
 const STORAGE = {
   STARRED: 'hkjc_fb_starred_v1',
@@ -16,6 +17,14 @@ const state = {
   liveOnly: false,
   searchQuery: '',
   selectedLeagues: new Set(), // empty = all leagues
+
+  // Full-screen Match Detail state
+  detailMatchId: null,
+  detailTab: 'events', // 'events' (賽況) | 'standings' (統計)
+  detailData: null,
+  detailLoading: false,
+  detailEventMode: 'all', // 'all' | 'important'
+  detailStatMode: 'all', // 'important' | 'all'
 
   starred: new Set(loadJSON(STORAGE.STARRED, [])),
   settings: {
@@ -80,9 +89,20 @@ const els = {
   navLiveOnly: $('nav-live-only'),
   navSettings: $('nav-settings'),
 
+  // Full-screen Match Detail Page
+  detailPage: $('match-detail-page'),
+  btnDetailBack: $('btn-detail-back'),
+  detailLeagueTitle: $('detail-league-title'),
+  btnDetailStar: $('btn-detail-star'),
+  btnDetailRefresh: $('btn-detail-refresh'),
+  detailRefreshSvg: $('detail-refresh-svg'),
+  detailMetaLine: $('detail-meta-line'),
+  detailHeroScore: $('detail-hero-score'),
+  detailHeroSub: $('detail-hero-sub'),
+  detailTabs: $('detail-tabs'),
+  detailPageBody: $('detail-page-body'),
+
   sheetBackdrop: $('sheet-backdrop'),
-  detailSheet: $('detail-sheet'),
-  detailSheetBody: $('detail-sheet-body'),
   filterSheet: $('filter-sheet'),
   leagueFilterGrid: $('league-filter-grid'),
   btnFilterAll: $('btn-filter-all'),
@@ -126,7 +146,6 @@ function openSheet(sheetEl) {
 
 function closeAllSheets() {
   els.sheetBackdrop.classList.add('hidden');
-  els.detailSheet.classList.add('hidden');
   els.filterSheet.classList.add('hidden');
   els.settingsSheet.classList.add('hidden');
 }
@@ -281,6 +300,9 @@ async function refreshMatches(manual = false) {
     els.statusText.textContent = `馬會共 ${matches.length} 場賽事 · 更新於 ${hh}:${mm}:${ss}`;
 
     renderMatchList();
+    if (state.detailMatchId) {
+      openMatchDetail(state.detailMatchId, true);
+    }
     if (manual) showToast('已更新馬會最新比分');
   } catch (err) {
     els.statusText.textContent = '無法連接馬會伺服器，請稍後重試';
@@ -484,56 +506,322 @@ function formatDateHeading(dateStr) {
 }
 
 // ============================================================================
-// Match Detail Sheet & League Filter Sheet
+// Full-Screen Match Detail Page (賽況 & 統計)
 // ============================================================================
-function openMatchDetail(matchId) {
+async function openMatchDetail(matchId, keepTab = false) {
   const m = state.matches.find((x) => x.id === matchId);
   if (!m) return;
 
-  const scoreStr = m.homeScore !== null && m.awayScore !== null ? `${m.homeScore} : ${m.awayScore}` : 'VS';
-  const htStr = m.htHome !== null && m.htAway !== null ? `${m.htHome} : ${m.htAway}` : '—';
-  const cornerStr = m.homeCorner !== null && m.awayCorner !== null ? `${m.homeCorner} - ${m.awayCorner}` : '—';
-  const tvStr = m.tvChannels.length ? m.tvChannels.join(' / ') : '—';
+  state.detailMatchId = matchId;
+  if (!keepTab) {
+    state.detailTab = 'events';
+    state.detailData = null;
+  }
+  state.detailLoading = true;
 
-  const oddsHtml = m.hadOdds
+  els.detailPage.classList.remove('hidden');
+  els.detailTabs.querySelectorAll('.detail-tab').forEach((t) => {
+    t.classList.toggle('active', t.dataset.dtab === state.detailTab);
+  });
+
+  renderDetailHero(m);
+  renderDetailBody(m);
+
+  els.detailRefreshSvg.classList.add('spin');
+  try {
+    const data = await fetchMatchDetailStats(m);
+    if (state.detailMatchId !== matchId) return;
+    state.detailData = data;
+  } catch {
+    if (state.detailMatchId !== matchId) return;
+    state.detailData = { matched: false, events: [], stats: [], standings: [], homeStanding: null, awayStanding: null, venue: '' };
+  } finally {
+    if (state.detailMatchId === matchId) {
+      state.detailLoading = false;
+      els.detailRefreshSvg.classList.remove('spin');
+      const latest = state.matches.find((x) => x.id === matchId) || m;
+      renderDetailHero(latest);
+      renderDetailBody(latest);
+    }
+  }
+}
+
+function closeMatchDetail() {
+  state.detailMatchId = null;
+  state.detailData = null;
+  els.detailPage.classList.add('hidden');
+}
+
+function renderDetailHero(m) {
+  els.detailLeagueTitle.textContent = m.leagueNameCh || m.leagueShort;
+
+  const isStarred = state.starred.has(m.id);
+  els.btnDetailStar.classList.toggle('starred', isStarred);
+  els.btnDetailStar.querySelector('polygon').setAttribute('fill', isStarred ? 'currentColor' : 'none');
+
+  const d = state.detailData;
+  const venue = d?.venue ? ` · ${d.venue}` : '';
+  els.detailMetaLine.textContent = `${m.kickOffDateStr} ${m.kickOffHM} · ${m.frontEndId}${venue}`;
+
+  const homeLogo = d?.homeLogo ? `<img src="${esc(d.homeLogo)}" alt="" class="hero-team-logo" />` : '';
+  const awayLogo = d?.awayLogo ? `<img src="${esc(d.awayLogo)}" alt="" class="hero-team-logo" />` : '';
+  const scoreStr = m.homeScore !== null && m.awayScore !== null ? `${m.homeScore} : ${m.awayScore}` : 'VS';
+
+  els.detailHeroScore.innerHTML = `
+    <div class="hero-team">
+      ${homeLogo}
+      <div class="hero-team-name">${esc(m.homeCh)}</div>
+    </div>
+    <div class="hero-center">
+      <div class="hero-score-nums">${scoreStr}</div>
+      <span class="hero-clock-pill ${m.isLive ? 'live' : ''}">${esc(m.isLive ? m.statusLabel : m.statusSub)}</span>
+    </div>
+    <div class="hero-team">
+      ${awayLogo}
+      <div class="hero-team-name">${esc(m.awayCh)}</div>
+    </div>
+  `;
+
+  const subParts = [];
+  if (m.htHome !== null && m.htAway !== null) subParts.push(`半場 ${m.htHome}:${m.htAway}`);
+  if (m.homeCorner !== null && m.awayCorner !== null) subParts.push(`角球 ◺ ${m.homeCorner}-${m.awayCorner}`);
+  if (m.tvChannels.length) subParts.push(`📺 ${m.tvChannels.join(' / ')}`);
+  els.detailHeroSub.innerHTML = subParts.map((p) => `<span>${esc(p)}</span>`).join('');
+}
+
+function renderDetailBody(m) {
+  if (state.detailLoading && !state.detailData) {
+    els.detailPageBody.innerHTML = `<div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div>`;
+    return;
+  }
+
+  if (state.detailTab === 'standings') {
+    els.detailPageBody.innerHTML = renderStandingsTab(m, state.detailData);
+  } else {
+    els.detailPageBody.innerHTML = renderEventsTab(m, state.detailData);
+  }
+}
+
+function renderEventsTab(m, d) {
+  const events = d?.events || [];
+  const stats = d?.stats || [];
+
+  // 1. 比賽進程 (Timeline Chart)
+  const importantTimelineEvents = events.filter((e) => e.kind === 'goal' || e.kind === 'yellow' || e.kind === 'red');
+  const markersHtml = importantTimelineEvents
+    .map((e) => {
+      const pct = Math.min(97, Math.max(3, (e.minuteNum / 90) * 100));
+      const sideCls = e.side === 'away' ? 'away' : 'home';
+      return sideCls === 'home'
+        ? `<div class="tl-marker home" style="left:${pct}%" title="${esc(e.minuteText)} ${esc(e.title)}"><span>${e.icon}</span><span class="tl-bar"></span></div>`
+        : `<div class="tl-marker away" style="left:${pct}%" title="${esc(e.minuteText)} ${esc(e.title)}"><span class="tl-bar"></span><span>${e.icon}</span></div>`;
+    })
+    .join('');
+
+  const timelineCard = `
+    <div class="d-card">
+      <div class="d-card-head">
+        <div class="d-card-title">比賽進程</div>
+      </div>
+      <div class="timeline-chart">
+        <div class="timeline-axis-labels">
+          <span>0'</span><span>15'</span><span>30'</span><span>HT</span><span>60'</span><span>75'</span><span>90'</span>
+        </div>
+        <div class="timeline-track">
+          <div class="timeline-midline"></div>
+          <div class="timeline-ht-line"></div>
+          ${markersHtml}
+        </div>
+        <div class="timeline-legend">
+          <span>⚽ 入球</span>
+          <span>🟨 黃牌</span>
+          <span>🟥 紅牌</span>
+          <span style="color:#f06449">▲ 主隊</span>
+          <span style="color:#3b82f6">▼ 客隊</span>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // 2. 比賽事件 (Match Events)
+  const filteredEvents = state.detailEventMode === 'important' ? events.filter((e) => e.important) : events;
+  const eventsBody =
+    filteredEvents.length === 0
+      ? `<div class="d-empty">${m.isUpcoming ? '賽事尚未開始' : '暫無詳細事件紀錄'}</div>`
+      : `<div class="events-list">${filteredEvents
+          .map((e) => {
+            const sideBadge =
+              e.side === 'home'
+                ? `<span class="ev-side-pill ev-side-home">主</span>`
+                : e.side === 'away'
+                ? `<span class="ev-side-pill ev-side-away">客</span>`
+                : '';
+            return `
+              <div class="ev-row">
+                <span class="ev-min">${esc(e.minuteText)}</span>
+                <span class="ev-icon">${e.icon}</span>
+                <div class="ev-text">
+                  <span class="ev-player">${esc(e.title)}</span>
+                  ${e.sub ? `<span class="ev-sub">${esc(e.sub)}</span>` : ''}
+                </div>
+                ${sideBadge}
+              </div>
+            `;
+          })
+          .join('')}</div>`;
+
+  const eventsCard = `
+    <div class="d-card">
+      <div class="d-card-head">
+        <div class="d-card-title">比賽事件</div>
+        <div class="d-mini-seg" data-seg="evMode">
+          <button data-val="important" class="${state.detailEventMode === 'important' ? 'active' : ''}">重要事件</button>
+          <button data-val="all" class="${state.detailEventMode === 'all' ? 'active' : ''}">詳細事件</button>
+        </div>
+      </div>
+      ${eventsBody}
+    </div>
+  `;
+
+  // 3. 技術統計 (Technical Stats — Dual Progress Bars)
+  // Always inject HKJC live corners if ESPN stats aren't available yet
+  let displayStats = stats;
+  if (displayStats.length === 0 && m.homeCorner !== null && m.awayCorner !== null) {
+    displayStats = [
+      { key: 'wonCorners', label: '角球', homeDisplay: String(m.homeCorner), awayDisplay: String(m.awayCorner), homeNum: m.homeCorner, awayNum: m.awayCorner, important: true },
+    ];
+  }
+  const filteredStats = state.detailStatMode === 'important' ? displayStats.filter((s) => s.important) : displayStats;
+
+  const statsBody =
+    filteredStats.length === 0
+      ? `<div class="d-empty">${m.isUpcoming ? '開賽後將自動顯示即時技術統計' : '此聯賽暫未提供詳細技術統計'}</div>`
+      : `<div class="stats-bars">${filteredStats
+          .map((s) => {
+            const total = s.homeNum + s.awayNum;
+            const hPct = total > 0 ? Math.round((s.homeNum / total) * 100) : 0;
+            const aPct = total > 0 ? Math.round((s.awayNum / total) * 100) : 0;
+            return `
+              <div class="stat-bar-item">
+                <div class="stat-bar-nums">
+                  <span class="stat-val-h">${esc(s.homeDisplay)}</span>
+                  <span class="stat-val-label">${esc(s.label)}</span>
+                  <span class="stat-val-a">${esc(s.awayDisplay)}</span>
+                </div>
+                <div class="stat-dual-track">
+                  <div class="stat-track-half left"><div class="stat-fill-h" style="width:${hPct}%"></div></div>
+                  <div class="stat-track-half"><div class="stat-fill-a" style="width:${aPct}%"></div></div>
+                </div>
+              </div>
+            `;
+          })
+          .join('')}</div>`;
+
+  const statsCard = `
+    <div class="d-card">
+      <div class="d-card-head">
+        <div class="d-card-title">技術統計</div>
+        <div class="d-mini-seg" data-seg="statMode">
+          <button data-val="important" class="${state.detailStatMode === 'important' ? 'active' : ''}">重要</button>
+          <button data-val="all" class="${state.detailStatMode === 'all' ? 'active' : ''}">詳細</button>
+        </div>
+      </div>
+      ${statsBody}
+    </div>
+  `;
+
+  // 4. 馬會主客和賠率卡
+  const oddsCard = m.hadOdds
     ? `
-      <div class="odds-strip">
-        <div class="odds-cell"><span>主勝</span><strong>${esc(m.hadOdds.H || '—')}</strong></div>
-        <div class="odds-cell"><span>和局</span><strong>${esc(m.hadOdds.D || '—')}</strong></div>
-        <div class="odds-cell"><span>客勝</span><strong>${esc(m.hadOdds.A || '—')}</strong></div>
+      <div class="d-card">
+        <div class="d-card-head"><div class="d-card-title">馬會主客和賠率</div></div>
+        <div class="odds-strip" style="margin-bottom:0">
+          <div class="odds-cell"><span>主勝</span><strong>${esc(m.hadOdds.H || '—')}</strong></div>
+          <div class="odds-cell"><span>和局</span><strong>${esc(m.hadOdds.D || '—')}</strong></div>
+          <div class="odds-cell"><span>客勝</span><strong>${esc(m.hadOdds.A || '—')}</strong></div>
+        </div>
       </div>
     `
     : '';
 
-  els.detailSheetBody.innerHTML = `
-    <div class="detail-top-meta">
-      <span style="color:${m.leagueColor};font-weight:700;">${esc(m.leagueNameCh || m.leagueShort)}</span>
-      <span>${esc(m.frontEndId)} · ${esc(m.kickOffDateStr)} ${esc(m.kickOffHM)}</span>
-    </div>
-    <div class="detail-scoreboard">
-      <div class="detail-team">
-        <div class="detail-team-ch">${esc(m.homeCh)}</div>
-        <div class="detail-team-en">${esc(m.homeEn)}</div>
+  return timelineCard + eventsCard + statsCard + oddsCard;
+}
+
+function renderStandingsTab(m, d) {
+  const standings = d?.standings || [];
+  const hSt = d?.homeStanding;
+  const aSt = d?.awayStanding;
+
+  if (standings.length === 0) {
+    return `
+      <div class="d-card">
+        <div class="d-card-head"><div class="d-card-title">聯賽積分排名</div></div>
+        <div class="d-empty">此賽事／盃賽暫無聯賽積分榜資料</div>
       </div>
-      <div class="detail-score-box">
-        <div class="detail-big-score ${m.isLive ? 'live' : ''}">${scoreStr}</div>
-        <span class="detail-status-pill">${esc(m.statusSub)} ${m.isLive ? `(${esc(m.statusLabel)})` : ''}</span>
-      </div>
-      <div class="detail-team">
-        <div class="detail-team-ch">${esc(m.awayCh)}</div>
-        <div class="detail-team-en">${esc(m.awayEn)}</div>
-      </div>
+    `;
+  }
+
+  // Highlight card for Home & Away teams (matching IMG_2645.png)
+  const renderTeamMiniTable = (labelCh, st) => {
+    if (!st) return '';
+    return `
+      <div class="standings-team-head">${esc(labelCh)}</div>
+      <table class="standings-table">
+        <thead>
+          <tr><th>賽</th><th>勝</th><th>平</th><th>負</th><th>得</th><th>失</th><th>積分</th><th>排名</th><th>勝率</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>${st.played}</td><td>${st.wins}</td><td>${st.draws}</td><td>${st.losses}</td>
+            <td>${st.gf}</td><td>${st.ga}</td><td class="pts-red">${st.pts}</td>
+            <td><strong>${st.rank}</strong></td><td>${st.winRate}</td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+  };
+
+  const teamsCard =
+    hSt || aSt
+      ? `
+        <div class="d-card">
+          <div class="d-card-head"><div class="d-card-title">雙方聯賽積分排名</div></div>
+          ${renderTeamMiniTable(m.homeCh + ' (主)', hSt)}
+          ${renderTeamMiniTable(m.awayCh + ' (客)', aSt)}
+        </div>
+      `
+      : '';
+
+  // Full League Table
+  const rowsHtml = standings
+    .map((e) => {
+      const cls = hSt && e.teamId === hSt.teamId ? 'hl-home' : aSt && e.teamId === aSt.teamId ? 'hl-away' : '';
+      return `
+        <tr class="${cls}">
+          <td>${e.rank}</td>
+          <td class="st-team-col">${esc(e.teamShort)}</td>
+          <td>${e.played}</td>
+          <td>${e.wins}/${e.draws}/${e.losses}</td>
+          <td>${e.gf}:${e.ga}</td>
+          <td class="pts-red">${e.pts}</td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  const fullTableCard = `
+    <div class="d-card">
+      <div class="d-card-head"><div class="d-card-title">${esc(m.leagueShort)} 完整積分榜</div></div>
+      <table class="standings-table">
+        <thead>
+          <tr><th>#</th><th class="st-team-col">球隊</th><th>賽</th><th>勝/平/負</th><th>得:失</th><th>積分</th></tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
     </div>
-    <div class="detail-stats-grid">
-      <div class="detail-stat-card"><span>半場比數</span><strong>${htStr}</strong></div>
-      <div class="detail-stat-card"><span>角球數</span><strong>◺ ${cornerStr}</strong></div>
-      <div class="detail-stat-card"><span>走地投注</span><strong>${m.hasInplay ? '支援' : '無'}</strong></div>
-      <div class="detail-stat-card"><span>直播頻道</span><strong>${esc(tvStr)}</strong></div>
-    </div>
-    ${oddsHtml}
   `;
 
-  openSheet(els.detailSheet);
+  return teamsCard + fullTableCard;
 }
 
 function openLeagueFilter() {
@@ -714,6 +1002,50 @@ function bindEvents() {
     closeAllSheets();
     registerGoalEvent(target, side, 15000, true);
     renderMatchList();
+  });
+
+  // Full-screen Match Detail Page events
+  els.btnDetailBack.addEventListener('click', closeMatchDetail);
+  els.btnDetailRefresh.addEventListener('click', () => {
+    if (state.detailMatchId) openMatchDetail(state.detailMatchId, true);
+  });
+  els.btnDetailStar.addEventListener('click', () => {
+    if (!state.detailMatchId) return;
+    const id = state.detailMatchId;
+    if (state.starred.has(id)) {
+      state.starred.delete(id);
+      showToast('已取消關注');
+    } else {
+      state.starred.add(id);
+      showToast('已加入關注');
+    }
+    saveJSON(STORAGE.STARRED, Array.from(state.starred));
+    updateStarCount();
+    const m = state.matches.find((x) => x.id === id);
+    if (m) renderDetailHero(m);
+    renderMatchList();
+  });
+
+  els.detailTabs.addEventListener('click', (e) => {
+    const btn = e.target.closest('.detail-tab');
+    if (!btn) return;
+    state.detailTab = btn.dataset.dtab;
+    els.detailTabs.querySelectorAll('.detail-tab').forEach((t) => t.classList.toggle('active', t === btn));
+    const m = state.matches.find((x) => x.id === state.detailMatchId);
+    if (m) renderDetailBody(m);
+  });
+
+  els.detailPageBody.addEventListener('click', (e) => {
+    const seg = e.target.closest('[data-seg]');
+    const btn = e.target.closest('button[data-val]');
+    if (!seg || !btn) return;
+    if (seg.dataset.seg === 'evMode') {
+      state.detailEventMode = btn.dataset.val;
+    } else if (seg.dataset.seg === 'statMode') {
+      state.detailStatMode = btn.dataset.val;
+    }
+    const m = state.matches.find((x) => x.id === state.detailMatchId);
+    if (m) renderDetailBody(m);
   });
 
   document.addEventListener('visibilitychange', () => {

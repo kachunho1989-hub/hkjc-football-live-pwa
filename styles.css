@@ -1120,3 +1120,528 @@ button {
   opacity: 0.9;
 }
 
+/* ==========================================================================
+   Full-Screen Match Detail Page (賽況 & 統計 — Inspired by Reference UI)
+   ========================================================================== */
+.detail-page {
+  position: fixed;
+  inset: 0;
+  max-width: 560px;
+  margin: 0 auto;
+  background: var(--bg-page);
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  animation: slideInRight 0.2s ease;
+}
+
+@keyframes slideInRight {
+  from { opacity: 0; transform: translateX(24px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.detail-hero {
+  background: linear-gradient(125deg, #16488a 0%, #263859 48%, #7c352c 100%);
+  color: #ffffff;
+  padding: calc(var(--safe-top) + 8px) 14px 16px;
+  flex-shrink: 0;
+}
+
+.detail-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.detail-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.detail-nav-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.detail-nav-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+}
+
+.detail-nav-icon.starred {
+  color: #fbbf24;
+}
+
+.detail-meta-line {
+  text-align: center;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.78);
+  margin-bottom: 10px;
+}
+
+.detail-hero-score {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 10px;
+}
+
+.hero-team {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.hero-team-logo {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 50%;
+  padding: 3px;
+}
+
+.hero-team-name {
+  font-size: 15px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.25;
+}
+
+.hero-center {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.hero-score-nums {
+  font-size: 30px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  line-height: 1;
+}
+
+.hero-clock-pill {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+.hero-clock-pill.live {
+  background: rgba(34, 197, 94, 0.28);
+  color: #86efac;
+}
+
+.detail-hero-sub {
+  margin-top: 10px;
+  text-align: center;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.82);
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* Detail Tabs (賽況 / 統計) */
+.detail-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  background: var(--bg-card);
+  border-bottom: 1px solid var(--border-row);
+  flex-shrink: 0;
+}
+
+.detail-tab {
+  position: relative;
+  padding: 11px 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-sub);
+  text-align: center;
+}
+
+.detail-tab.active {
+  color: var(--text-main);
+  font-weight: 800;
+}
+
+.detail-tab.active::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 28px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--accent-coral);
+}
+
+.detail-page-body {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 10px 12px calc(var(--safe-bottom) + 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Detail Section Cards */
+.d-card {
+  background: var(--bg-card);
+  border-radius: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-row);
+}
+
+.d-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.d-card-title {
+  font-size: 14.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.d-card-title::before {
+  content: '';
+  width: 3.5px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--accent-coral);
+  display: inline-block;
+}
+
+.d-mini-seg {
+  display: inline-flex;
+  background: var(--bg-subtle);
+  padding: 2px;
+  border-radius: 999px;
+  gap: 2px;
+}
+
+.d-mini-seg button {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-sub);
+}
+
+.d-mini-seg button.active {
+  background: var(--bg-card);
+  color: var(--accent-blue);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+/* 比賽進程 Timeline Chart */
+.timeline-chart {
+  position: relative;
+  padding: 18px 4px 10px;
+}
+
+.timeline-axis-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline-track {
+  position: relative;
+  height: 68px;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--bg-page) 0,
+    var(--bg-page) 16.66%,
+    transparent 16.66%,
+    transparent 33.33%
+  );
+  border-radius: 6px;
+}
+
+.timeline-midline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: var(--border-strong);
+}
+
+.timeline-ht-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: rgba(22, 163, 74, 0.45);
+}
+
+.tl-marker {
+  position: absolute;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.tl-marker.home {
+  top: 6px;
+}
+
+.tl-marker.away {
+  bottom: 6px;
+}
+
+.tl-bar {
+  width: 3px;
+  height: 11px;
+  border-radius: 2px;
+  margin-top: 2px;
+}
+
+.tl-marker.home .tl-bar { background: #f06449; }
+.tl-marker.away .tl-bar { background: #3b82f6; margin-top: 0; margin-bottom: 2px; }
+
+.timeline-legend {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--text-sub);
+}
+
+/* 比賽事件 List */
+.events-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.ev-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 2px;
+  border-bottom: 1px solid var(--border-row);
+  font-size: 13.5px;
+}
+
+.ev-row:last-child {
+  border-bottom: none;
+}
+
+.ev-min {
+  width: 34px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-sub);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.ev-icon {
+  font-size: 14px;
+  width: 20px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.ev-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.ev-player {
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.ev-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-left: 5px;
+}
+
+.ev-side-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.ev-side-home {
+  background: rgba(240, 100, 73, 0.14);
+  color: #dc2626;
+}
+
+.ev-side-away {
+  background: rgba(30, 124, 247, 0.14);
+  color: #1e7cf7;
+}
+
+/* 技術統計 Dual Progress Bars */
+.stats-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.stat-bar-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.stat-bar-nums {
+  display: grid;
+  grid-template-columns: 52px 1fr 52px;
+  align-items: center;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-val-h {
+  text-align: left;
+  font-weight: 700;
+}
+
+.stat-val-a {
+  text-align: right;
+  font-weight: 700;
+}
+
+.stat-val-label {
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--text-sub);
+  font-weight: 600;
+}
+
+.stat-dual-track {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  height: 5px;
+}
+
+.stat-track-half {
+  background: var(--bg-subtle);
+  border-radius: 999px;
+  overflow: hidden;
+  display: flex;
+}
+
+.stat-track-half.left {
+  justify-content: flex-end;
+}
+
+.stat-fill-h {
+  background: #f06449;
+  border-radius: 999px;
+  height: 100%;
+}
+
+.stat-fill-a {
+  background: #3b82f6;
+  border-radius: 999px;
+  height: 100%;
+}
+
+/* 統計 — 聯賽積分排名表 */
+.standings-team-head {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--accent-blue);
+  margin: 8px 0 6px;
+}
+
+.standings-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 10px;
+}
+
+.standings-table th {
+  color: var(--text-muted);
+  font-weight: 600;
+  padding: 6px 3px;
+  border-bottom: 1px solid var(--border-row);
+  text-align: center;
+}
+
+.standings-table td {
+  padding: 7px 3px;
+  border-bottom: 1px solid var(--border-row);
+  text-align: center;
+}
+
+.standings-table td.st-team-col,
+.standings-table th.st-team-col {
+  text-align: left;
+  padding-left: 4px;
+  max-width: 115px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.standings-table tr.hl-home {
+  background: rgba(240, 100, 73, 0.1);
+  font-weight: 700;
+}
+
+.standings-table tr.hl-away {
+  background: rgba(30, 124, 247, 0.1);
+  font-weight: 700;
+}
+
+.pts-red {
+  color: var(--score-red);
+  font-weight: 800;
+}
+
+.d-empty {
+  text-align: center;
+  padding: 20px 10px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+

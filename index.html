@@ -110,14 +110,40 @@
       </button>
     </nav>
 
+    <!-- Full-Screen Match Detail Page (賽況 & 統計 — Inspired by Reference Screenshots) -->
+    <section id="match-detail-page" class="detail-page hidden" aria-label="賽事賽況與統計">
+      <div class="detail-hero">
+        <div class="detail-nav">
+          <button id="btn-detail-back" class="detail-nav-btn" aria-label="返回">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            <span id="detail-league-title" class="detail-league-title">聯賽</span>
+          </button>
+          <div class="detail-nav-right">
+            <button id="btn-detail-star" class="detail-nav-icon" aria-label="關注賽事">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            </button>
+            <button id="btn-detail-refresh" class="detail-nav-icon" aria-label="更新賽況">
+              <svg id="detail-refresh-svg" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div id="detail-meta-line" class="detail-meta-line"></div>
+        <div id="detail-hero-score" class="detail-hero-score"></div>
+        <div id="detail-hero-sub" class="detail-hero-sub"></div>
+      </div>
+
+      <nav class="detail-tabs" id="detail-tabs" role="tablist">
+        <button class="detail-tab active" data-dtab="events" role="tab">賽況</button>
+        <button class="detail-tab" data-dtab="standings" role="tab">統計</button>
+      </nav>
+
+      <div id="detail-page-body" class="detail-page-body"></div>
+    </section>
+
     <!-- Sheet Backdrop -->
     <div id="sheet-backdrop" class="sheet-backdrop hidden"></div>
-
-    <!-- Match Detail Bottom Sheet -->
-    <div id="detail-sheet" class="bottom-sheet hidden" role="dialog" aria-label="賽事詳情">
-      <div class="sheet-handle"></div>
-      <div id="detail-sheet-body"></div>
-    </div>
 
     <!-- League Filter Bottom Sheet -->
     <div id="filter-sheet" class="bottom-sheet hidden" role="dialog" aria-label="篩選聯賽">

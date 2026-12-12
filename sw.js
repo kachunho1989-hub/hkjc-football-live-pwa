@@ -1,9 +1,10 @@
-const CACHE_NAME = 'hkjc-football-v3';
+const CACHE_NAME = 'hkjc-football-v4';
 const APP_SHELL = [
   './',
   './index.html',
   './styles.css',
   './api.js',
+  './statsApi.js',
   './app.js',
   './manifest.webmanifest',
   './icons/apple-touch-icon.png',

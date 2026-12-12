@@ -1,0 +1,447 @@
+// Match Details, Live Events (賽況), Technical Stats (技術統計), & League Standings (聯賽積分)
+// Powered by ESPN Public Soccer API (Opta/StatsPerform feed, CORS-enabled) matched to HKJC fixtures
+
+const ESPN_SITE = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
+const ESPN_V2 = 'https://site.api.espn.com/apis/v2/sports/soccer';
+
+// Map HKJC tournament codes -> ESPN soccer league slugs
+const HKJC_TO_ESPN = {
+  EPL: 'eng.1',
+  ED1: 'eng.2',
+  ECP: 'eng.2',
+  ED2: 'eng.3',
+  EL1: 'eng.3',
+  ED3: 'eng.4',
+  EL2: 'eng.4',
+  EFA: 'eng.fa',
+  ELC: 'eng.league_cup',
+  SFL: 'esp.1',
+  SF2: 'esp.2',
+  CDR: 'esp.copa_del_rey',
+  ISA: 'ita.1',
+  ISB: 'ita.2',
+  ITC: 'ita.coppa_italia',
+  GSL: 'ger.1',
+  GD2: 'ger.2',
+  GS2: 'ger.2',
+  GFC: 'ger.dfb_pokal',
+  FFL: 'fra.1',
+  FF2: 'fra.2',
+  FFC: 'fra.coupe_de_france',
+  UCL: 'uefa.champions',
+  UEL: 'uefa.europa',
+  UEC: 'uefa.europa',
+  UEF: 'uefa.europa.conference',
+  JD1: 'jpn.1',
+  KD1: 'kor.1',
+  KDL: 'kor.1',
+  AD1: 'aus.1',
+  ADL: 'aus.1',
+  DFL: 'ned.1',
+  ND1: 'ned.1',
+  DF2: 'ned.2',
+  ND2: 'ned.2',
+  PFL: 'por.1',
+  PD1: 'por.1',
+  BFL: 'bel.1',
+  BD1: 'bel.1',
+  SPL: 'sco.1',
+  AT1: 'aut.1',
+  SU1: 'sui.1',
+  SW1: 'sui.1',
+  TK1: 'tur.1',
+  SDL: 'ksa.1',
+  NTL: 'nor.1',
+  MLS: 'usa.1',
+  APL: 'arg.1',
+  AFL: 'arg.1',
+  MXL: 'mex.1',
+  WCP: 'fifa.world',
+  EUR: 'uefa.euro',
+};
+
+// Fallback name keyword -> ESPN slug if HKJC uses a different code
+const NAME_TO_ESPN = [
+  [/english premier/i, 'eng.1'],
+  [/english championship/i, 'eng.2'],
+  [/english league 1/i, 'eng.3'],
+  [/english league 2/i, 'eng.4'],
+  [/fa cup/i, 'eng.fa'],
+  [/spanish division 1|la liga/i, 'esp.1'],
+  [/spanish division 2/i, 'esp.2'],
+  [/italian division 1|serie a/i, 'ita.1'],
+  [/italian division 2|serie b/i, 'ita.2'],
+  [/german division 1|bundesliga/i, 'ger.1'],
+  [/german division 2/i, 'ger.2'],
+  [/french division 1|ligue 1/i, 'fra.1'],
+  [/french division 2|ligue 2/i, 'fra.2'],
+  [/champions league/i, 'uefa.champions'],
+  [/europa league|ue cup/i, 'uefa.europa'],
+  [/conference/i, 'uefa.europa.conference'],
+  [/a-league men|australian/i, 'aus.1'],
+  [/japanese division 1|j1/i, 'jpn.1'],
+  [/korean division 1|k league 1/i, 'kor.1'],
+  [/dutch division 1|eredivisie/i, 'ned.1'],
+  [/dutch division 2|eerste divisie/i, 'ned.2'],
+  [/portuguese|primeira/i, 'por.1'],
+  [/scottish premier/i, 'sco.1'],
+  [/austrian bundesliga/i, 'aut.1'],
+  [/belgian/i, 'bel.1'],
+  [/swiss super/i, 'sui.1'],
+  [/saudi pro/i, 'ksa.1'],
+  [/norwegian/i, 'nor.1'],
+  [/turkish/i, 'tur.1'],
+  [/us major league|mls/i, 'usa.1'],
+  [/argentine/i, 'arg.1'],
+  [/mexican premier/i, 'mex.1'],
+];
+
+const cache = {
+  scoreboards: new Map(), // key -> { ts, events }
+  standings: new Map(), // slug -> { ts, entries }
+};
+
+function resolveEspnSlug(match) {
+  if (match.leagueCode && HKJC_TO_ESPN[match.leagueCode]) {
+    return HKJC_TO_ESPN[match.leagueCode];
+  }
+  const en = match.leagueNameEn || '';
+  for (const [rx, slug] of NAME_TO_ESPN) {
+    if (rx.test(en)) return slug;
+  }
+  return null;
+}
+
+function normTeam(name) {
+  return String(name || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\b(fc|sc|cf|ac|afc|ssc|sv|vfb|tsg|rb|sk|fk|bk|if|utd|united|city|town|rovers|athletic|albion|wanderers|hotspur|olympique|real|sporting|club|de|la|el|los|las|st|saint)\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function teamSimilarity(a, b) {
+  const na = normTeam(a);
+  const nb = normTeam(b);
+  if (!na || !nb) return 0;
+  if (na === nb) return 1;
+  if (na.includes(nb) || nb.includes(na)) return 0.85;
+  const ta = new Set(na.split(' ').filter((w) => w.length >= 2));
+  const tb = new Set(nb.split(' ').filter((w) => w.length >= 2));
+  if (ta.size === 0 || tb.size === 0) return 0;
+  let hits = 0;
+  for (const w of ta) {
+    if (tb.has(w)) hits++;
+  }
+  return (2 * hits) / (ta.size + tb.size);
+}
+
+async function fetchJson(url, timeoutMs = 10000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function getScoreboardEvents(slug, dateStr = '') {
+  const key = `${slug}:${dateStr || 'now'}`;
+  const cached = cache.scoreboards.get(key);
+  if (cached && Date.now() - cached.ts < 25000) {
+    return cached.events;
+  }
+  const url = dateStr
+    ? `${ESPN_SITE}/${slug}/scoreboard?dates=${dateStr}`
+    : `${ESPN_SITE}/${slug}/scoreboard`;
+  const data = await fetchJson(url);
+  const events = data?.events || [];
+  cache.scoreboards.set(key, { ts: Date.now(), events });
+  return events;
+}
+
+function matchFromEvents(events, match) {
+  let best = null;
+  let bestScore = 0;
+  for (const ev of events) {
+    const comp = ev.competitions?.[0];
+    if (!comp?.competitors || comp.competitors.length < 2) continue;
+    const home = comp.competitors.find((c) => c.homeAway === 'home') || comp.competitors[0];
+    const away = comp.competitors.find((c) => c.homeAway === 'away') || comp.competitors[1];
+    const hName = home?.team?.displayName || home?.team?.shortDisplayName || '';
+    const aName = away?.team?.displayName || away?.team?.shortDisplayName || '';
+
+    const sH = teamSimilarity(match.homeEn, hName);
+    const sA = teamSimilarity(match.awayEn, aName);
+    const avg = (sH + sA) / 2;
+    if (avg > bestScore && sH >= 0.35 && sA >= 0.35) {
+      bestScore = avg;
+      best = {
+        eventId: ev.id,
+        homeTeamId: String(home?.team?.id || ''),
+        awayTeamId: String(away?.team?.id || ''),
+        homeLogo: home?.team?.logo || '',
+        awayLogo: away?.team?.logo || '',
+        venue: comp.venue?.fullName || '',
+      };
+    }
+  }
+  return best;
+}
+
+async function findEspnEvent(slug, match) {
+  // 1. Check current matchday scoreboard first (fastest & covers live/today's games)
+  try {
+    const nowEvents = await getScoreboardEvents(slug, '');
+    const found = matchFromEvents(nowEvents, match);
+    if (found) return found;
+  } catch {
+    // ignore
+  }
+
+  // 2. Fallback to exact UTC kickoff date (for yesterday/tomorrow fixtures)
+  if (match.kickOffTs) {
+    const dStr = new Date(match.kickOffTs).toISOString().slice(0, 10).replace(/-/g, '');
+    try {
+      const dayEvents = await getScoreboardEvents(slug, dStr);
+      const found = matchFromEvents(dayEvents, match);
+      if (found) return found;
+    } catch {
+      // ignore
+    }
+  }
+  return null;
+}
+
+const STAT_DEFS = [
+  { key: 'possessionPct', label: '控球率', suffix: '%', important: true },
+  { key: 'totalShots', label: '射門', suffix: '', important: true },
+  { key: 'shotsOnTarget', label: '射正', suffix: '', important: true },
+  { key: 'wonCorners', label: '角球', suffix: '', important: true },
+  { key: 'saves', label: '撲救', suffix: '', important: false },
+  { key: 'foulsCommitted', label: '犯規', suffix: '', important: true },
+  { key: 'yellowCards', label: '黃牌', suffix: '', important: true },
+  { key: 'redCards', label: '紅牌', suffix: '', important: true },
+  { key: 'offsides', label: '越位', suffix: '', important: false },
+  { key: 'passPct', label: '傳球成功率', suffix: '%', important: false },
+  { key: 'blockedShots', label: '封堵射門', suffix: '', important: false },
+  { key: 'effectiveTackles', label: '成功搶斷', suffix: '', important: false },
+  { key: 'interceptions', label: '攔截', suffix: '', important: false },
+];
+
+function parseStats(summary, homeTeamId, awayTeamId) {
+  const teams = summary?.boxscore?.teams || [];
+  if (teams.length < 2) return [];
+  const homeBox = teams.find((t) => String(t.team?.id) === homeTeamId) || teams[0];
+  const awayBox = teams.find((t) => String(t.team?.id) === awayTeamId) || teams[1];
+
+  const toMap = (arr) => {
+    const map = new Map();
+    for (const s of arr || []) map.set(s.name, s.displayValue);
+    return map;
+  };
+  const hMap = toMap(homeBox?.statistics);
+  const aMap = toMap(awayBox?.statistics);
+
+  const rows = [];
+  for (const def of STAT_DEFS) {
+    const hv = hMap.get(def.key);
+    const av = aMap.get(def.key);
+    if (hv === undefined && av === undefined) continue;
+    const hNum = parseFloat(hv) || 0;
+    const aNum = parseFloat(av) || 0;
+    rows.push({
+      key: def.key,
+      label: def.label,
+      homeDisplay: hv !== undefined ? `${hv}${def.suffix}` : '0',
+      awayDisplay: av !== undefined ? `${av}${def.suffix}` : '0',
+      homeNum: hNum,
+      awayNum: aNum,
+      important: def.important,
+    });
+  }
+  return rows;
+}
+
+function parseEvents(summary, homeTeamId, awayTeamId) {
+  const raw = summary?.keyEvents || [];
+  const events = [];
+
+  for (const ev of raw) {
+    const tType = ev.type?.type || '';
+    const isGoal = Boolean(ev.scoringPlay) || tType.includes('goal');
+    const isYellow = tType === 'yellow-card';
+    const isRed = tType === 'red-card' || tType === 'yellow-red-card';
+    const isSub = tType === 'substitution';
+    if (!isGoal && !isYellow && !isRed && !isSub) continue;
+
+    const teamId = String(ev.team?.id || '');
+    const side = teamId === homeTeamId ? 'home' : teamId === awayTeamId ? 'away' : 'neutral';
+    const minuteText = ev.clock?.displayValue || '';
+    const minuteNum = Math.min(120, Math.max(1, Math.round((ev.clock?.value || 0) / 60)));
+
+    const p0 = ev.participants?.[0]?.athlete?.displayName || '';
+    const p1 = ev.participants?.[1]?.athlete?.displayName || '';
+
+    let kind = 'other';
+    let icon = '•';
+    let title = p0 || ev.shortText || ev.text || '';
+    let sub = '';
+
+    if (isGoal) {
+      kind = 'goal';
+      icon = '⚽';
+      sub = p1 ? `助攻: ${p1}` : tType.includes('penalty') ? '十二碼' : tType.includes('own') ? '烏龍球' : '';
+    } else if (isRed) {
+      kind = 'red';
+      icon = '🟥';
+      sub = tType === 'yellow-red-card' ? '兩黃一紅' : '紅牌';
+    } else if (isYellow) {
+      kind = 'yellow';
+      icon = '🟨';
+    } else if (isSub) {
+      kind = 'sub';
+      icon = '⇅';
+      sub = p1 ? `換下 ${p1}` : '';
+    }
+
+    events.push({
+      id: ev.id,
+      kind,
+      icon,
+      side,
+      minuteText: minuteText || `${minuteNum}'`,
+      minuteNum,
+      title,
+      sub,
+      important: isGoal || isYellow || isRed,
+    });
+  }
+
+  events.sort((a, b) => a.minuteNum - b.minuteNum);
+  return events;
+}
+
+async function fetchLeagueStandings(slug) {
+  const cached = cache.standings.get(slug);
+  if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
+    return cached.entries;
+  }
+
+  const data = await fetchJson(`${ESPN_V2}/${slug}/standings`);
+  const groups = data?.children || [];
+  const allEntries = [];
+
+  for (const g of groups) {
+    const groupName = g.name || '';
+    for (const entry of g.standings?.entries || []) {
+      const statMap = new Map();
+      for (const s of entry.stats || []) {
+        statMap.set(s.name, s.value !== undefined ? s.value : s.displayValue);
+      }
+      const played = Number(statMap.get('gamesPlayed') || 0);
+      const wins = Number(statMap.get('wins') || 0);
+      const draws = Number(statMap.get('ties') || 0);
+      const losses = Number(statMap.get('losses') || 0);
+      const gf = Number(statMap.get('pointsFor') || 0);
+      const ga = Number(statMap.get('pointsAgainst') || 0);
+      const pts = Number(statMap.get('points') || 0);
+      const rank = Number(statMap.get('rank') || allEntries.length + 1);
+      const winRate = played > 0 ? `${Math.round((wins / played) * 100)}%` : '0%';
+
+      allEntries.push({
+        teamId: String(entry.team?.id || ''),
+        teamName: entry.team?.displayName || entry.team?.shortDisplayName || '',
+        teamShort: entry.team?.shortDisplayName || entry.team?.displayName || '',
+        logo: entry.team?.logos?.[0]?.href || '',
+        groupName,
+        rank,
+        played,
+        wins,
+        draws,
+        losses,
+        gf,
+        ga,
+        gd: gf - ga,
+        pts,
+        winRate,
+      });
+    }
+  }
+
+  allEntries.sort((a, b) => a.rank - b.rank);
+  cache.standings.set(slug, { ts: Date.now(), entries: allEntries });
+  return allEntries;
+}
+
+export async function fetchMatchDetailStats(match) {
+  const slug = resolveEspnSlug(match);
+  if (!slug) {
+    return {
+      matched: false,
+      slug: null,
+      events: [],
+      stats: [],
+      standings: [],
+      homeStanding: null,
+      awayStanding: null,
+      venue: '',
+    };
+  }
+
+  const [evRes, standRes] = await Promise.allSettled([
+    findEspnEvent(slug, match),
+    fetchLeagueStandings(slug),
+  ]);
+
+  const evInfo = evRes.status === 'fulfilled' ? evRes.value : null;
+  const standings = standRes.status === 'fulfilled' ? standRes.value : [];
+
+  let events = [];
+  let stats = [];
+  if (evInfo?.eventId) {
+    try {
+      const summary = await fetchJson(`${ESPN_SITE}/${slug}/summary?event=${evInfo.eventId}`);
+      events = parseEvents(summary, evInfo.homeTeamId, evInfo.awayTeamId);
+      stats = parseStats(summary, evInfo.homeTeamId, evInfo.awayTeamId);
+    } catch {
+      // Ignore summary fetch failure
+    }
+  }
+
+  // Find home & away teams in standings
+  const findStanding = (teamId, teamEn) => {
+    if (teamId) {
+      const exact = standings.find((e) => e.teamId === teamId);
+      if (exact) return exact;
+    }
+    let best = null;
+    let bestSim = 0;
+    for (const e of standings) {
+      const sim = teamSimilarity(teamEn, e.teamName);
+      if (sim > bestSim && sim >= 0.45) {
+        bestSim = sim;
+        best = e;
+      }
+    }
+    return best;
+  };
+
+  return {
+    matched: Boolean(evInfo || standings.length > 0),
+    slug,
+    venue: evInfo?.venue || '',
+    homeLogo: evInfo?.homeLogo || '',
+    awayLogo: evInfo?.awayLogo || '',
+    events,
+    stats,
+    standings,
+    homeStanding: findStanding(evInfo?.homeTeamId, match.homeEn),
+    awayStanding: findStanding(evInfo?.awayTeamId, match.awayEn),
+  };
+}
