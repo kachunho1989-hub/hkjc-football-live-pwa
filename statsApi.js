@@ -656,13 +656,17 @@ function computeTeamSplits(standing, leagueGames, teamId) {
 }
 
 // ============================================================================
-// Main Page Red Card Enrichment (Non-blocking, 1 scoreboard fetch per league)
+// Main Page Live Score, Exact Clock, HT & Red Card Overlay (Opta/ESPN Feed)
+// Uses HKJC solely to determine which matches exist, overlays real-time feed!
 // ============================================================================
-export async function enrichMatchesRedCards(matches) {
-  // Only enrich live or recently finished matches (within last 24h)
+export async function enrichMatchesLiveFromFeed(matches, forceFresh = false) {
   const now = Date.now();
+  // Enrich live matches, matches starting within 15 min, or finished within 24h
   const candidates = matches.filter(
-    (m) => m.isLive || (m.isFinished && now - m.kickOffTs < 28 * 3600 * 1000)
+    (m) =>
+      m.isLive ||
+      (m.isUpcoming && m.kickOffTs - now <= 15 * 60 * 1000 && now - m.kickOffTs <= 3 * 3600 * 1000) ||
+      (m.isFinished && now - m.kickOffTs < 24 * 3600 * 1000)
   );
   if (candidates.length === 0) return false;
 
@@ -678,33 +682,126 @@ export async function enrichMatchesRedCards(matches) {
   let changed = false;
   await Promise.allSettled(
     Array.from(bySlug.entries()).map(async ([slug, slugMatches]) => {
-      const events = await getScoreboardEvents(slug, '').catch(() => []);
+      const key = `${slug}:now`;
+      const cached = cache.scoreboards.get(key);
+      let events;
+      if (!forceFresh && cached && Date.now() - cached.ts < 4500) {
+        events = cached.events;
+      } else {
+        const data = await fetchJson(`${ESPN_SITE}/${slug}/scoreboard`, 8000).catch(() => null);
+        events = data?.events || [];
+        if (events.length > 0) cache.scoreboards.set(key, { ts: Date.now(), events });
+      }
       if (!events.length) return;
 
       for (const m of slugMatches) {
         const matchedEv = findMatchedEventRaw(events, m);
         if (!matchedEv) continue;
         const comp = matchedEv.competitions?.[0];
-        if (!comp?.details) continue;
+        if (!comp) continue;
 
         const homeComp = comp.competitors?.find((c) => c.homeAway === 'home') || comp.competitors?.[0];
         const awayComp = comp.competitors?.find((c) => c.homeAway === 'away') || comp.competitors?.[1];
         const hId = String(homeComp?.team?.id || '');
         const aId = String(awayComp?.team?.id || '');
 
-        let hRed = 0;
-        let aRed = 0;
-        for (const d of comp.details) {
-          if (d.redCard) {
-            const tid = String(d.team?.id || '');
-            if (tid === hId) hRed++;
-            else if (tid === aId) aRed++;
+        // 1. Exact official status & live match clock
+        const stObj = matchedEv.status || comp.status;
+        const stState = stObj?.type?.state || ''; // 'pre' | 'in' | 'post'
+        const stName = stObj?.type?.name || '';
+        const dispClock = stObj?.displayClock || stObj?.type?.shortDetail || '';
+
+        if (stState === 'in' || stState === 'post') {
+          const hScore = parseInt(homeComp?.score, 10);
+          const aScore = parseInt(awayComp?.score, 10);
+          if (!Number.isNaN(hScore) && !Number.isNaN(aScore)) {
+            if (m.homeScore !== hScore || m.awayScore !== aScore) {
+              m.homeScore = hScore;
+              m.awayScore = aScore;
+              changed = true;
+            }
+          }
+
+          if (stState === 'in') {
+            const isHT = stName === 'STATUS_HALFTIME' || dispClock === 'HT';
+            const newCode = isHT ? 'HT' : 'LIVE';
+            const newLabel = isHT ? '中' : dispClock || m.statusLabel;
+            const newSub = isHT ? '中場休息' : stObj?.period === 1 ? '上半場' : '下半場';
+            if (m.statusCode !== newCode || m.statusLabel !== newLabel || !m.isLive) {
+              m.statusCode = newCode;
+              m.statusLabel = newLabel;
+              m.statusSub = newSub;
+              m.isLive = true;
+              m.isFinished = false;
+              m.isUpcoming = false;
+              changed = true;
+            }
+          } else if (stState === 'post' && stName !== 'STATUS_POSTPONED' && stName !== 'STATUS_CANCELED') {
+            if (!m.isFinished) {
+              m.statusCode = 'FT';
+              m.statusLabel = '完';
+              m.statusSub = '完場';
+              m.isLive = false;
+              m.isFinished = true;
+              m.isUpcoming = false;
+              changed = true;
+            }
           }
         }
-        if (m.homeRed !== hRed || m.awayRed !== aRed) {
-          m.homeRed = hRed;
-          m.awayRed = aRed;
-          changed = true;
+
+        // 2. Red cards & Half-time score from details
+        if (Array.isArray(comp.details)) {
+          let hRed = 0;
+          let aRed = 0;
+          let hHt = 0;
+          let aHt = 0;
+
+          for (const d of comp.details) {
+            const tid = String(d.team?.id || '');
+            if (d.redCard) {
+              if (tid === hId) hRed++;
+              else if (tid === aId) aRed++;
+            }
+            if (d.scoringPlay) {
+              // First half goal: clock <= 2700s or clock text starts with <=45 (including 45+x)
+              const cVal = Number(d.clock?.value || 0);
+              const cTxt = String(d.clock?.displayValue || '');
+              const isFirstHalf = cVal > 0 ? cVal <= 2700 || cTxt.startsWith('45+') : false;
+              if (isFirstHalf) {
+                const isOwn = d.ownGoal === true;
+                if (tid === hId) {
+                  if (isOwn) aHt++;
+                  else hHt++;
+                } else if (tid === aId) {
+                  if (isOwn) hHt++;
+                  else aHt++;
+                }
+              }
+            }
+          }
+
+          if (m.homeRed !== hRed || m.awayRed !== aRed) {
+            m.homeRed = hRed;
+            m.awayRed = aRed;
+            changed = true;
+          }
+
+          // Populate HT score once match is at HT, 2nd half, or FT (if not already set by HKJC)
+          const pastFirstHalf =
+            stName === 'STATUS_HALFTIME' ||
+            stName === 'STATUS_SECOND_HALF' ||
+            stObj?.period >= 2 ||
+            stState === 'post';
+          if (pastFirstHalf && (m.htHome === null || m.htAway === null)) {
+            if (stName === 'STATUS_HALFTIME' && m.homeScore !== null && m.awayScore !== null) {
+              m.htHome = m.homeScore;
+              m.htAway = m.awayScore;
+            } else {
+              m.htHome = hHt;
+              m.htAway = aHt;
+            }
+            changed = true;
+          }
         }
       }
     })
@@ -731,5 +828,6 @@ function findMatchedEventRaw(events, match) {
   }
   return best;
 }
+
 
 

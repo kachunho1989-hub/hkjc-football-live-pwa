@@ -1,5 +1,5 @@
 import { fetchAllHKJCMatches, fetchLiveOnlyMatches } from './api.js';
-import { fetchMatchDetailStats, enrichMatchesRedCards } from './statsApi.js';
+import { fetchMatchDetailStats, enrichMatchesLiveFromFeed } from './statsApi.js';
 
 const STORAGE = {
   STARRED: 'hkjc_fb_starred_v1',
@@ -301,6 +301,10 @@ async function refreshMatches(manual = false) {
       matches = Array.from(byId.values());
     }
 
+    // Overlay real-time scores, exact match clocks, HT scores & red cards from live Opta/ESPN feed
+    // (HKJC is used to filter which matches are available; live feed gives accurate real-time scores/clocks!)
+    await enrichMatchesLiveFromFeed(matches, manual).catch(() => {});
+
     // Prune expired goal events
     const nowTs = Date.now();
     for (const [id, ev] of state.goalEvents.entries()) {
@@ -347,13 +351,6 @@ async function refreshMatches(manual = false) {
     els.statusText.textContent = `馬會共 ${matches.length} 場賽事 · 更新於 ${hh}:${mm}:${ss}`;
 
     renderMatchList();
-
-    // Enrich red cards on full sync (every 60s or manual)
-    if (needFull) {
-      enrichMatchesRedCards(state.matches).then((changed) => {
-        if (changed) renderMatchList();
-      });
-    }
 
     // Keep open detail page score fresh every tick, and full stats every 20s
     if (state.detailMatchId) {
