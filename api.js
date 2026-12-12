@@ -318,32 +318,54 @@ async function gqlPost(query, variables, timeoutMs = 15000) {
   }
 }
 
-function parseStatus(rawStatus, kickOffTs) {
-  const s = String(rawStatus || '').toUpperCase();
-  if (s === 'FIRSTHALF') {
-    const elapsed = Math.max(1, Math.min(45, Math.floor((Date.now() - kickOffTs) / 60000)));
-    return { code: 'LIVE', label: elapsed <= 45 ? `${elapsed}'` : "45+'", sub: '上半場', isLive: true, isFinished: false, isUpcoming: false };
-  }
-  if (s === 'HALFTIME') {
+function parseStatus(rawStatus, kickOffTs, hasScore = false) {
+  const s = String(rawStatus || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+  // Halftime / break
+  if (s === 'FIRSTHALFCOMPLETED' || s === 'HALFTIME' || s === 'HT' || s === 'HALFCOMPLETED') {
     return { code: 'HT', label: '中', sub: '中場休息', isLive: true, isFinished: false, isUpcoming: false };
   }
-  if (s === 'SECONDHALF') {
-    // Estimate minute in 2nd half (kickoff + ~15m HT break)
+  // First half
+  if (s === 'FIRSTHALF' || s === 'INPLAYFIRSTHALF') {
+    const elapsed = Math.max(1, Math.floor((Date.now() - kickOffTs) / 60000));
+    return { code: 'LIVE', label: elapsed <= 45 ? `${elapsed}'` : "45+'", sub: '上半場', isLive: true, isFinished: false, isUpcoming: false };
+  }
+  // Second half
+  if (s === 'SECONDHALF' || s === 'INPLAYSECONDHALF') {
     const est = Math.floor((Date.now() - kickOffTs) / 60000) - 15;
     const min = Math.max(46, Math.min(90, est));
     return { code: 'LIVE', label: est > 90 ? "90+'" : `${min}'`, sub: '下半場', isLive: true, isFinished: false, isUpcoming: false };
   }
-  if (s.includes('EXTRATIME')) {
-    return { code: 'LIVE', label: '加時', sub: '加時賽', isLive: true, isFinished: false, isUpcoming: false };
+  // Extra time
+  if (s.includes('EXTRATIME') || s.startsWith('ET')) {
+    const isEtHt = s.includes('FIRSTHALFCOMPLETED') || s.includes('HALFTIME');
+    return { code: 'LIVE', label: isEtHt ? '加時中' : '加時', sub: '加時賽', isLive: true, isFinished: false, isUpcoming: false };
   }
+  // Penalty shootout
   if (s.includes('PENALTY')) {
     return { code: 'LIVE', label: '十二碼', sub: '互射十二碼', isLive: true, isFinished: false, isUpcoming: false };
   }
-  if (s === 'INPLAYMATCHENDED' || s === 'ENDED' || s === 'POSTEVENT' || s === 'FINAL') {
+  // Finished
+  if (
+    s === 'SECONDHALFCOMPLETED' ||
+    s === 'INPLAYMATCHENDED' ||
+    s === 'MATCHENDED' ||
+    s === 'ENDED' ||
+    s === 'FULLTIME' ||
+    s === 'POSTEVENT' ||
+    s === 'FINAL' ||
+    s === 'RESULTED' ||
+    s === 'PAYOUT'
+  ) {
     return { code: 'FT', label: '完', sub: '完場', isLive: false, isFinished: true, isUpcoming: false };
   }
-  if (s === 'POSTPONED' || s === 'CANCELLED' || s === 'ABANDONED') {
+  // Postponed / Cancelled
+  if (s === 'POSTPONED' || s === 'CANCELLED' || s === 'ABANDONED' || s === 'VOID') {
     return { code: 'POSTPONED', label: '取消', sub: '改期/取消', isLive: false, isFinished: true, isUpcoming: false };
+  }
+  // Defensive fallback: if HKJC already reports a live running score, never show "未"
+  if (hasScore && s !== 'PREEVENT' && s !== 'DEFINED' && s !== 'SCHEDULED') {
+    return { code: 'LIVE', label: '進行中', sub: '進行中', isLive: true, isFinished: false, isUpcoming: false };
   }
   return { code: 'PRE', label: '未', sub: '未開賽', isLive: false, isFinished: false, isUpcoming: true };
 }
@@ -365,11 +387,11 @@ function extractHadOdds(foPools) {
 
 function normalizeActiveMatch(m) {
   const time = formatHKTime(m.kickOffTime);
-  const st = parseStatus(m.status, time.ts);
   const rr = m.runningResult || null;
   const rre = m.runningResultExtra || null;
 
   const hasScore = rr && rr.homeScore !== null && rr.homeScore !== undefined;
+  const st = parseStatus(m.status, time.ts, hasScore);
   const hasCorners =
     rr &&
     rr.homeCorner !== null &&
@@ -404,8 +426,8 @@ function normalizeActiveMatch(m) {
     isUpcoming: st.isUpcoming,
     homeScore: hasScore ? rr.homeScore : null,
     awayScore: hasScore ? rr.awayScore : null,
-    htHome: null,
-    htAway: null,
+    htHome: st.code === 'HT' && hasScore ? rr.homeScore : null,
+    htAway: st.code === 'HT' && hasScore ? rr.awayScore : null,
     homeCorner: hasCorners ? rr.homeCorner : null,
     awayCorner: hasCorners ? rr.awayCorner : null,
     extraHome: rre?.homeScore ?? null,
